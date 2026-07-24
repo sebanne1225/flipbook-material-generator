@@ -1137,7 +1137,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 $"Generation complete: {sheetResult.TotalFrames} frames -> {sheetPath}, {matPath}");
 
             result.Lines.Add($"生成完了: {sheetResult.TotalFrames} フレーム, FPS: {_fps}");
-            result.Lines.Add($"Grid: {sheetResult.Columns}x{sheetResult.Rows}, Sheet: {sheetResult.Columns * 256}x{sheetResult.Rows * 256}px");
+            result.Lines.Add($"Grid: {sheetResult.Columns}x{sheetResult.Rows}, Sheet: {sheetResult.Columns * sheetResult.TextureSize}x{sheetResult.Rows * sheetResult.TextureSize}px");
             result.Lines.Add("");
             result.Lines.Add($"SpriteSheet: {Path.GetFileName(sheetPath)}");
             result.Lines.Add($"Material: {Path.GetFileName(matPath)}");
