@@ -6,7 +6,7 @@
 
 3モード（Texture2DArray / LilToon / MultiPageSequence）× 2入力モード（VideoFile / PngSequence）が動作。SpriteSheet モードは除外済み。version 1.1.0 まで公開完了（GitHub Release / VPM listing / BOOTH、HTML 使い方ガイド v1.1 同梱）。
 
-機能の全量仕様は正本を各所へ委譲 — ユーザー面（入力・出力管理・Prefab/MA・UI・上級設定）は `Documentation~/notes/guide-source/`、非自明な設計判断は `Documentation~/notes/technical/` + 本ファイル下部「技術知見（flipbook 固有）」節、各ファイルの役割は下部「ファイル構成」節、実挙動はコード直読が正本。後回しは knowledge-base `next-phase/tool-dev.md`「Flipbook」節。
+機能の全量仕様は正本を各所へ委譲 — ユーザー面（入力・出力管理・Prefab/MA・UI・上級設定）は `Documentation~/notes/guide-source/`、非自明な設計判断は `Documentation~/notes/technical/` + 本ファイル下部「技術知見（flipbook 固有）」節、各ファイルの役割は下部「ファイル構成」節、実挙動はコード直読が正本。後回しは knowledge-base `records/next-phase/tool-dev.md`「Flipbook」節。
 
 ## 技術知見（flipbook 固有）
 
@@ -100,4 +100,4 @@
 
 ## 次フェーズ候補
 
-knowledge-base `next-phase/tool-dev.md`「Flipbook」節（後回しの正本）を参照。旧 Notion 次フェーズ候補 DB は凍結。
+knowledge-base `records/next-phase/tool-dev.md`「Flipbook」節（後回しの正本）を参照。旧 Notion 次フェーズ候補 DB は凍結。
