@@ -63,31 +63,6 @@
 - GameObject.m_IsActive の OFF→ON で playOnAwake が発火し、再生が先頭から始まる
 - MultiPageSequence の Audio 制御は m_IsActive を使用（全ステートで明示キーフレーム）
 
-## ファイル構成
-
-### Editor (namespace: Sebanne.FlipbookMaterialGenerator.Editor)
-- `Editor/FlipbookMaterialGeneratorWindow.cs` — メインウィンドウ。5セクション構成（入力設定・出力設定・Prefab/MA設定・実行・上級設定）。ScrollView + helpBox 枠。DrawSectionHeader / DrawSubInfo / DrawOutputPathPreview ヘルパー。
-- `Editor/Core/FlipbookConstants.cs` — パス文字列・オブジェクト名・Animatorパラメータ名・シェーダープロパティ名の定数定義。
-- `Editor/Core/FlipbookVideoConverter.cs` — FFmpeg 動画入力。IsFFmpegAvailable / Probe(ffprobe、音声トラック検出含む) / ExtractFrames(PNG抽出→Texture2D[]、ハッシュベースキャッシュ対応) / ExtractAudio(WAV抽出→AudioClip、キャッシュキー照合対応)。
-- `Editor/Core/FlipbookFrameLoader.cs` — PNG 連番読み込み。Load（maxFrames パラメータで上限指定）と LoadAll（上限なし、MPS 用）。AssetDatabase 経由。読み込み失敗フレームはスキップ続行（Warn ログ）。Generated_Flipbook 除外フィルタ付き。
-- `Editor/Core/FlipbookSheetBuilder.cs` — スプライトシート生成。自動グリッド計算、最大 2048x2048。FlipbookSheetResult を返す。
-- `Editor/Core/FlipbookMaterialBuilder.cs` — マテリアル生成。BuildFromArray / BuildForSequence / BuildForLilToon の 3 メソッド。既存マテリアルは CopyPropertiesFromMaterial で GUID 保持更新。
-- `Editor/Core/FlipbookPrefabBuilder.cs` — Prefab 生成。Build（3モード用）と BuildMultiPage（MultiPageSequence用）。MA Menu 構造（MenuInstaller + SubMenu MenuItem + ObjectToggle。MultiPageSequence は Toggle + Loop + Reset、3モードは Toggle のみ）を生成、MergeAnimator をアタッチ（リフレクション方式、optional、MultiPageSequence のみ）。
-- `Editor/Core/FlipbookPageSplitter.cs` — MultiPageSequence 用。PNG連番を複数ページ（スプライトシート）に分割。
-- `Editor/Core/FlipbookAnimationBuilder.cs` — MultiPageSequence 用。各ページのAnimationClipを生成。
-- `Editor/Core/FlipbookAnimatorBuilder.cs` — MultiPageSequence 用。AnimatorControllerを生成（Idle + Page + ResetPage1 ステート、FlipbookEnabled / FlipbookLoop / FlipbookReset パラメータ）。
-- `Editor/Core/FlipbookResultInfo.cs` — 結果ダイアログ用データクラス（IsDryRun / Success / ModeName / Lines / PingAssetPath）。
-- `Editor/Core/FlipbookFileUtility.cs` — 共通ユーティリティ。DeleteFileAndMeta / DeleteFolderAndMeta（File.Delete ベース、ゴミ箱を経由しない完全削除）。EnsureAssetFolderExists（AssetDatabase.CreateFolder ベースの再帰フォルダ作成）。MakeReadable（Texture2D を読み取り可能にリサイズ）。
-- `Editor/Diagnostics/FlipbookGeneratorLog.cs` — ログユーティリティ。prefix `[FlipbookMaterialGenerator]`。Enabled ゲート付き（Info/Warn のみ、Error は常時出力）。
-
-### Runtime
-- `Runtime/FlipbookSequenceShader.shader` — MultiPageSequence 用シェーダー。
-- `Runtime/FlipbookArrayShader.shader` — Texture2DArray 用シェーダー。
-
-### asmdef
-- `Editor/Sebanne.FlipbookMaterialGenerator.Editor.asmdef`
-- `Runtime/Sebanne.FlipbookMaterialGenerator.asmdef`
-
 ## Current Blocker
 
 なし。
