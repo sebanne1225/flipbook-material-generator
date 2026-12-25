@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -256,12 +255,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             // FPS
             if (_inputMode == InputMode.VideoFile)
             {
-                _fps = EditorGUILayout.FloatField("書き出し FPS", _fps);
-                if (_fps < 0.1f) _fps = 0.1f;
+                _fps = FlipbookGeneratorUtility.ClampFps(EditorGUILayout.FloatField("書き出し FPS", _fps));
 
                 if (_videoInfo != null)
                 {
-                    var fullEstimatedFrames = Mathf.RoundToInt(_videoInfo.Duration * _fps);
+                    var fullEstimatedFrames = FlipbookGeneratorUtility.EstimateFrameCount(_videoInfo.Duration, _fps);
                     EditorGUILayout.HelpBox(
                         $"元動画: {_videoInfo.Width}x{_videoInfo.Height}, " +
                         $"{_videoInfo.Fps:F1}fps, {_videoInfo.Duration:F1}秒\n" +
@@ -290,14 +288,13 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
                 if (_enableTrim && _trimDuration > 0f)
                 {
-                    var trimFrames = Mathf.RoundToInt(_trimDuration * _fps);
+                    var trimFrames = FlipbookGeneratorUtility.EstimateFrameCount(_trimDuration, _fps);
                     DrawSubInfo($"トリミング後: {_trimDuration:F1}秒 × {_fps:F1}fps → 推定 {trimFrames} フレーム");
                 }
             }
             else
             {
-                _fps = EditorGUILayout.FloatField("PNG連番 FPS", _fps);
-                if (_fps < 0.1f) _fps = 0.1f;
+                _fps = FlipbookGeneratorUtility.ClampFps(EditorGUILayout.FloatField("PNG連番 FPS", _fps));
                 DrawSubInfo("PNG 書き出し時の FPS を入力してください。下の計算機でも算出できます。");
 
                 // FPS helper
@@ -317,12 +314,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                     _fpsCalcMinutes = EditorGUILayout.IntField("動画 分", _fpsCalcMinutes);
                     _fpsCalcSeconds = EditorGUILayout.FloatField("動画 秒", _fpsCalcSeconds);
 
-                    var totalDuration = _fpsCalcMinutes * 60f + _fpsCalcSeconds;
-                    var calculatedFps = totalDuration > 0f ? _fpsCalcFrameCount / totalDuration : 0f;
+                    var calculatedFps = FlipbookGeneratorUtility.CalculateFps(_fpsCalcFrameCount, _fpsCalcMinutes, _fpsCalcSeconds);
                     using (new EditorGUILayout.HorizontalScope())
                     {
-                        EditorGUILayout.LabelField(totalDuration > 0f ? $"計算結果: {calculatedFps:F1} fps" : "計算結果: -");
-                        using (new EditorGUI.DisabledScope(totalDuration <= 0f))
+                        EditorGUILayout.LabelField(calculatedFps > 0f ? $"計算結果: {calculatedFps:F1} fps" : "計算結果: -");
+                        using (new EditorGUI.DisabledScope(calculatedFps <= 0f))
                         {
                             if (GUILayout.Button("FPS に適用", GUILayout.ExpandWidth(false)))
                                 _fps = calculatedFps;
@@ -802,43 +798,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
         private long EstimateTextureBytes(int frameCount)
         {
-            const int baseFrameSize = 256; // matches SheetBuilder/ArrayBuilder DefaultFrameSize
-            const int bytesPerPixel = 1;   // DXT5
-            var maxFrames = FlipbookSheetBuilder.CalculateMaxFrames(_maxSheetSize);
-
-            switch (_outputMode)
-            {
-                case OutputMode.Texture2DArray:
-                {
-                    var effective = Mathf.Min(frameCount, maxFrames);
-                    return (long)effective * baseFrameSize * baseFrameSize * bytesPerPixel;
-                }
-                case OutputMode.LilToon:
-                {
-                    var effective = Mathf.Min(frameCount, maxFrames);
-                    var (cols, rows) = FlipbookSheetBuilder.CalculateGrid(effective);
-                    var frameSize = baseFrameSize;
-                    if (cols * frameSize > _maxSheetSize || rows * frameSize > _maxSheetSize)
-                        frameSize = Mathf.Min(_maxSheetSize / cols, _maxSheetSize / rows);
-                    return (long)(cols * frameSize) * (rows * frameSize) * bytesPerPixel;
-                }
-                case OutputMode.MultiPageSequence:
-                {
-                    var fpp = _framesPerPage > 0
-                        ? _framesPerPage
-                        : FlipbookPageSplitter.CalculateFramesPerPage(_maxSheetSize);
-                    var pageCount = Mathf.CeilToInt((float)frameCount / fpp);
-                    var framesOnFullPage = Mathf.Min(frameCount, fpp);
-                    var (cols, rows) = FlipbookSheetBuilder.CalculateGrid(framesOnFullPage);
-                    var frameSize = baseFrameSize;
-                    if (cols * frameSize > _maxSheetSize || rows * frameSize > _maxSheetSize)
-                        frameSize = Mathf.Min(_maxSheetSize / cols, _maxSheetSize / rows);
-                    var perPage = (long)(cols * frameSize) * (rows * frameSize) * bytesPerPixel;
-                    return pageCount * perPage;
-                }
-                default:
-                    return 0;
-            }
+            return FlipbookGeneratorUtility.EstimateTextureBytes(
+                _outputMode, frameCount, _maxSheetSize, _framesPerPage);
         }
 
         private int CountPngFiles(string inputPath)
@@ -1028,7 +989,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             FlipbookFileUtility.EnsureAssetFolderExists(outputDir);
             if (_slotIndex > 0)
                 ClearSlotContents(outputDir);
-            var baseName = _outputName;
+            var baseName = FlipbookGeneratorUtility.SanitizeSlotName(_outputName);
 
             FlipbookResultInfo result;
             if (_outputMode == OutputMode.MultiPageSequence)
@@ -1353,7 +1314,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 FlipbookFileUtility.EnsureAssetFolderExists(outputDir);
                 if (_slotIndex > 0)
                     ClearSlotContents(outputDir);
-                var baseName = _outputName;
+                var baseName = FlipbookGeneratorUtility.SanitizeSlotName(_outputName);
 
                 FlipbookResultInfo result;
                 switch (_outputMode)
@@ -1384,31 +1345,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
         private static string BuildSplitPreview(int totalFrames, int framesPerPage)
         {
-            var pageCount = Mathf.CeilToInt((float)totalFrames / framesPerPage);
-            var frameCounts = new int[pageCount];
-            for (var i = 0; i < pageCount; i++)
-                frameCounts[i] = Mathf.Min(framesPerPage, totalFrames - i * framesPerPage);
-            return $"{pageCount} ページ ({CompressSplitPreview(frameCounts)})";
-        }
-
-        private static string CompressSplitPreview(int[] frameCounts)
-        {
-            var parts = new List<string>();
-            var i = 0;
-            while (i < frameCounts.Length)
-            {
-                var val = frameCounts[i];
-                var run = 1;
-                while (i + run < frameCounts.Length && frameCounts[i + run] == val) run++;
-                parts.Add(run > 1 ? $"{val}f\u00d7{run}" : $"{val}f");
-                i += run;
-            }
-            return string.Join(" + ", parts);
+            return FlipbookGeneratorUtility.BuildSplitPreview(totalFrames, framesPerPage);
         }
 
         private const string GeneratedFolderName = "Generated_Flipbook";
         private const string ToolDefaultRoot = "Assets/Sebanne/FlipbookMaterialGenerator/" + GeneratedFolderName;
-        private static readonly Regex SlotPattern = new Regex(@"^(\d{2})_.+$");
 
         private string ResolveGeneratedRoot(string sourceAssetPath)
         {
@@ -1453,7 +1394,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
             // Auto: next number
             var number = GetNextSlotNumber(generatedRoot);
-            var folderName = $"{number:D2}_{_outputName}";
+            var folderName = $"{number:D2}_{FlipbookGeneratorUtility.SanitizeSlotName(_outputName)}";
             return $"{generatedRoot}/{folderName}";
         }
 
@@ -1466,10 +1407,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             foreach (var sub in subFolders)
             {
                 var name = Path.GetFileName(sub);
-                var match = SlotPattern.Match(name);
-                if (match.Success)
+                if (FlipbookGeneratorUtility.TryParseSlotNumber(name, out var num))
                 {
-                    var num = int.Parse(match.Groups[1].Value);
                     if (num > maxNumber) maxNumber = num;
                 }
             }
@@ -1491,7 +1430,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 foreach (var sub in AssetDatabase.GetSubFolders(root))
                 {
                     var name = Path.GetFileName(sub);
-                    if (SlotPattern.IsMatch(name))
+                    if (FlipbookGeneratorUtility.TryParseSlotNumber(name, out _))
                     {
                         folders.Add(name);
                         names.Add(name);
@@ -1525,7 +1464,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             foreach (var sub in AssetDatabase.GetSubFolders(root))
             {
                 var folderName = Path.GetFileName(sub);
-                if (!SlotPattern.IsMatch(folderName)) continue;
+                if (!FlipbookGeneratorUtility.TryParseSlotNumber(folderName, out _)) continue;
 
                 var sheets = AssetDatabase.FindAssets("t:Texture2D", new[] { sub }).Length;
                 var materials = AssetDatabase.FindAssets("t:Material", new[] { sub }).Length;
@@ -1604,7 +1543,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 if (_slotIndex > 0 && _slotIndex <= _slotFolderNames.Length)
                     previewPath = $"{previewRoot}/{_slotFolderNames[_slotIndex - 1]}/";
                 else
-                    previewPath = $"{previewRoot}/{GetNextSlotNumber(previewRoot):D2}_{_outputName}/";
+                    previewPath = $"{previewRoot}/{GetNextSlotNumber(previewRoot):D2}_{FlipbookGeneratorUtility.SanitizeSlotName(_outputName)}/";
                 EditorGUILayout.LabelField("現在の出力先", previewPath);
             }
 
@@ -1650,7 +1589,12 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
                 var audioTrimStart = _enableTrim ? _trimStart : 0f;
                 var audioTrimDuration = _enableTrim ? _trimDuration : 0f;
-                var clip = FlipbookVideoConverter.ExtractAudio(videoFullPath, audioDir, _outputName, audioTrimStart, audioTrimDuration);
+                var clip = FlipbookVideoConverter.ExtractAudio(
+                    videoFullPath,
+                    audioDir,
+                    FlipbookGeneratorUtility.SanitizeSlotName(_outputName),
+                    audioTrimStart,
+                    audioTrimDuration);
                 if (clip != null)
                 {
                     _audioClip = clip;

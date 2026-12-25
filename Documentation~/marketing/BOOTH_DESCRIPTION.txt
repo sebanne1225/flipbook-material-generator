@@ -1,0 +1,81 @@
+動画ファイルや PNG 連番から、VRChat アバター用のフリップブック（パラパラ漫画）マテリアルと再生用 Prefab を自動生成する Unity Editor ツールです。
+
+動画や連番フォルダを選んで Dry Run で内容を確認し、ボタンを押すだけでスプライトシート化からマテリアル・EX メニュー連動 Prefab 生成まで非破壊でまとめて作成できます。
+
+◆こんな時に（想定用途）◆
+
+・アバターに動画再生パネルや動くイラストを持たせたい時
+・エフェクトや装飾としてループする連番アニメーションを表示したい時
+・スプライトシートの分割や Animator の手組みを自動化したい時
+
+◆できること◆
+
+・動画ファイル（MP4 等）または PNG 連番フォルダからスプライトシート・マテリアル・Prefab を自動生成
+・用途に合わせた 3 つの出力モードに対応
+  - MultiPageSequence（おすすめ）：長い動画にも対応し、音声同期・EX メニューからの再生/ループ/リセット制御が可能
+  - Texture2DArray：軽量なループ再生向け（短いアニメーション向き）
+  - LilToon：lilToon シェーダー内蔵のフリップブック機能を利用
+・動画の音声自動抽出および Prefab への AudioSource 組み込みに対応（MultiPageSequence のみ音声同期）
+・Modular Avatar 導入環境では EX メニュー連携（ObjectToggle / MenuInstaller）を自動設定可能（※Modular Avatar は任意であり、未導入環境でも Prefab 生成は動作します）
+・Dry Run でフレーム数・シート構成・推定テクスチャメモリ（PC/DXT5）を事前確認可能
+・元のアバターや元データには直接変更を加えません（指定フォルダへ新規アセットとして生成）
+
+◆使い方（最短ステップ）◆
+
+① VCC / VPM から『Flipbook Material Generator』を導入
+② Unity 上部メニューの Tools → Sebanne → Flipbook Material Generator を開く
+③ 入力モード（動画ファイルまたは PNG 連番）と書き出し FPS・出力モードを選択
+④ まず「Dry Run」を押してフレーム数・ページ構成・推定容量を確認
+⑤ 問題なければ「Generate」を押し、生成された Prefab をアバター直下に配置！
+
+◆VCC / VPM 導入方法（推奨）◆
+
+VCC（または ALCOM）の Settings → Packages → Add Repository から以下の URL を追加してください。
+https://sebanne1225.github.io/sebanne-listing/index.json
+
+追加後、パッケージ一覧から『Flipbook Material Generator』を導入できます。
+一覧ページ（※VCC追加先ではありません）:
+https://sebanne1225.github.io/sebanne-listing/
+
+◆対応範囲・注意事項◆
+
+・Modular Avatar は任意連携です。未導入でも Prefab 生成まで利用でき、本ツールは Editor 拡張のためサムネイルでは MA ロゴを使用していません
+・動画ファイルの入力には FFmpeg のインストール（PATH 通し）が必要です
+・Texture2DArray / LilToon モードはシートサイズに応じたフレーム上限があり、音声同期には非対応です（ループ用途向け）
+・LilToon モードを使用する場合はプロジェクトに lilToon シェーダーの導入が必要です
+
+◆動作確認環境◆
+
+・Unity 2022.3
+・VRChat Avatars SDK
+・Modular Avatar（任意・未導入でも動作）
+・FFmpeg（動画入力時のみ必要）
+
+◆内容物◆
+
+・BOOTH版: 導入案内テキスト一式（00_README_FIRST.txt / 01_VCC_INSTALL.txt / 02_QUICKSTART.txt）＋ 使い方ガイド（03_使い方ガイド.html）＋ LICENSE
+・ツール本体は VCC / VPM 経由で無料で導入できます
+（※無料でご利用いただけます。BOOTH の無料版・支援版の内容は同じで、オフライン導入案内一式を同梱しています。ツール本体は VCC / VPM から導入してください）
+
+◆更新履歴◆
+
+v1.1.0（2026/04/07）
+・Texture2DArray / LilToon のフレーム上限計算を最大シートサイズ基準へ修正
+・推定テクスチャメモリー表示（PC/DXT5）と最大秒数ガイドを追加、UI プリセット・折りたたみ整理
+
+v1.0.0（2026/04/04）
+・初回リリース（MultiPageSequence / Texture2DArray / LilToon、FFmpeg 動画/音声抽出、Dry Run、スロット管理）
+
+◆ライセンス・GitHub・クレジット◆
+
+MIT License（無保証 / 現状のまま提供）
+GitHub: https://github.com/sebanne1225/flipbook-material-generator
+
+関連ツール（敬称略）:
+・Modular Avatar: bd_ https://modular-avatar.nadena.dev/
+
+◆お問い合わせ◆
+
+不具合報告・ご要望は GitHub Issues、BOOTH メッセージ、または X までお気軽にどうぞ！
+「このアバターで動かなかった」「こういう機能がほしい」といったご連絡も大歓迎です。
+よくわからなかったらとりあえずご一報だけでもお気軽に！

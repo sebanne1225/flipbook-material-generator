@@ -2,6 +2,14 @@
 
 このファイルは `Flipbook Material Generator` の変更履歴を管理します。
 
+## [Unreleased]
+
+### Added
+
+- `Editor/Core/FlipbookGeneratorUtility.cs` に純粋計算ロジック（テクスチャ容量見積り・FPS 算出・スロット名サニタイズ・分割プレビュー計算）を抽出
+- `Editor/AssemblyInfo.cs`（`InternalsVisibleTo`）および `Tests/Editor/`（`FlipbookPageSplitter` / `FlipbookSheetBuilder` / `FlipbookFrameLoader` / `FlipbookGeneratorUtility` の EditMode テスト）を追加
+- `package.json` に `"license": "MIT"` を追記
+
 ## [1.1.0] - 2026-04-07
 
 ### Fixed

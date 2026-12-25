@@ -1,0 +1,24 @@
+{
+  "name": "Sebanne.FlipbookMaterialGenerator.Editor.Tests",
+  "rootNamespace": "Sebanne.FlipbookMaterialGenerator.Editor.Tests",
+  "references": [
+    "Sebanne.FlipbookMaterialGenerator",
+    "Sebanne.FlipbookMaterialGenerator.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
