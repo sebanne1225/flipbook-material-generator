@@ -7,6 +7,10 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
         internal const string QuadObjectName = "Quad";
         internal const string AudioObjectName = "Audio";
         internal const string PageObjectPrefix = "Page";
+        internal const string DirectionGuideObjectName = "DirectionGuide";
+        internal const string DirectionGuideFrontName = "Front";
+        internal const string DirectionGuideBackName = "Back";
+        internal const string EditorOnlyTag = "EditorOnly";
 
         // Path helpers
         internal static string PageObjectName(int pageIndex) => $"{PageObjectPrefix}{pageIndex + 1}";

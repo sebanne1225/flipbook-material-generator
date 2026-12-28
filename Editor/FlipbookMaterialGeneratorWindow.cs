@@ -57,6 +57,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
         private int _cachedPngSourceHeight;
         [SerializeField] private float _fps = 8f;
         [SerializeField] private bool _generatePrefab = true;
+        [SerializeField] private bool _includeDirectionGuide = true;
         [SerializeField] private string _toggleName = "Flipbook";
 
         private enum FlipbookPreset { Recommended, Custom }
@@ -121,6 +122,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             if (preset != FlipbookPreset.Recommended) return;
 
             _generatePrefab = true;
+            _includeDirectionGuide = true;
 
             if (_outputMode == OutputMode.MultiPageSequence)
             {
@@ -156,6 +158,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             if (!_generatePrefab) { result.Lines.Add("Prefab: OFF"); return; }
 
             result.Lines.Add("Prefab: ON");
+            result.Lines.Add($"  表裏の目印 (EditorOnly): {OnOff(_includeDirectionGuide)}");
             if (_outputMode == OutputMode.MultiPageSequence)
                 result.Lines.Add($"  MergeAnimator: {OnOff(_enableMergeAnimator)}");
             result.Lines.Add($"  ObjectToggle: {OnOff(_enableObjectToggle)}");
@@ -553,6 +556,13 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             EditorGUI.BeginChangeCheck();
 
             _generatePrefab = EditorGUILayout.Toggle("Prefab も生成する", _generatePrefab);
+
+            if (_generatePrefab)
+            {
+                EditorGUI.indentLevel++;
+                _includeDirectionGuide = EditorGUILayout.Toggle("表裏の目印を付ける (EditorOnly)", _includeDirectionGuide);
+                EditorGUI.indentLevel--;
+            }
 
             if (_generatePrefab && _outputMode == OutputMode.MultiPageSequence)
             {
@@ -1250,7 +1260,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             if (_generatePrefab)
                 prefabPath = FlipbookPrefabBuilder.Build(
                     material, outputDir, baseName, _enableObjectToggle, _toggleName,
-                    _enableMenu, _enableAudioSource, _audioClip, quadScale);
+                    _enableMenu, _enableAudioSource, _audioClip, quadScale, _includeDirectionGuide);
 
             if (prefabPath != null)
             {
@@ -1316,7 +1326,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             if (_generatePrefab)
                 prefabPath = FlipbookPrefabBuilder.Build(
                     material, outputDir, baseName, _enableObjectToggle, _toggleName,
-                    _enableMenu, _enableAudioSource, _audioClip, quadScale);
+                    _enableMenu, _enableAudioSource, _audioClip, quadScale, _includeDirectionGuide);
 
             if (prefabPath != null)
             {
@@ -1449,7 +1459,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 prefabPath = FlipbookPrefabBuilder.BuildMultiPage(
                     materials, controller, prefabsDir, baseName,
                     _enableObjectToggle, _toggleName, _enableMergeAnimator,
-                    _enableMenu, _enableAudioSource, _audioClip, quadScale);
+                    _enableMenu, _enableAudioSource, _audioClip, quadScale, _includeDirectionGuide);
 
             if (prefabPath != null)
             {

@@ -20,6 +20,71 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
         private const string VRCSpatialAudioSourceTypeName =
             "VRC.SDK3.Avatars.Components.VRCSpatialAudioSource";
 
+        private const string FrontGuideMaterialPath =
+            "Packages/com.sebanne.flipbook-material-generator/Runtime/Guide/DirectionGuideFront.mat";
+        private const string BackGuideMaterialPath =
+            "Packages/com.sebanne.flipbook-material-generator/Runtime/Guide/DirectionGuideBack.mat";
+        private const string FrontGuideMaterialGuid = "a1e5c7b9f4d640b8c2a1e3d4f5b67804";
+        private const string BackGuideMaterialGuid = "b2f6d8c0a5e741c9d3b2f4e5a6c78905";
+
+        private static Material LoadGuideMaterial(string packagePath, string fallbackGuid)
+        {
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(packagePath);
+            if (mat != null) return mat;
+
+            var byGuidPath = AssetDatabase.GUIDToAssetPath(fallbackGuid);
+            if (!string.IsNullOrEmpty(byGuidPath))
+                return AssetDatabase.LoadAssetAtPath<Material>(byGuidPath);
+
+            return null;
+        }
+
+        private static void AttachDirectionGuide(GameObject root, Vector3 quadScale)
+        {
+            var guideRoot = new GameObject(FlipbookConstants.DirectionGuideObjectName);
+            guideRoot.tag = FlipbookConstants.EditorOnlyTag;
+            guideRoot.transform.SetParent(root.transform, false);
+
+            var frontMat = LoadGuideMaterial(FrontGuideMaterialPath, FrontGuideMaterialGuid);
+            var backMat = LoadGuideMaterial(BackGuideMaterialPath, BackGuideMaterialGuid);
+
+            // Front (-Z normal: true front of Unity Quad where the image displays un-mirrored)
+            var front = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            front.name = FlipbookConstants.DirectionGuideFrontName;
+            front.tag = FlipbookConstants.EditorOnlyTag;
+            front.transform.SetParent(guideRoot.transform, false);
+            front.transform.localPosition = new Vector3(0f, 0f, -0.001f);
+            front.transform.localRotation = Quaternion.identity;
+            front.transform.localScale = quadScale;
+            var frontCol = front.GetComponent<Collider>();
+            if (frontCol != null) UnityEngine.Object.DestroyImmediate(frontCol);
+            var frontRenderer = front.GetComponent<MeshRenderer>();
+            if (frontRenderer != null)
+            {
+                if (frontMat != null) frontRenderer.sharedMaterial = frontMat;
+                frontRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                frontRenderer.receiveShadows = false;
+            }
+
+            // Back (+Z normal: opposite side where the image appears horizontally mirrored)
+            var back = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            back.name = FlipbookConstants.DirectionGuideBackName;
+            back.tag = FlipbookConstants.EditorOnlyTag;
+            back.transform.SetParent(guideRoot.transform, false);
+            back.transform.localPosition = new Vector3(0f, 0f, 0.001f);
+            back.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            back.transform.localScale = quadScale;
+            var backCol = back.GetComponent<Collider>();
+            if (backCol != null) UnityEngine.Object.DestroyImmediate(backCol);
+            var backRenderer = back.GetComponent<MeshRenderer>();
+            if (backRenderer != null)
+            {
+                if (backMat != null) backRenderer.sharedMaterial = backMat;
+                backRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                backRenderer.receiveShadows = false;
+            }
+        }
+
         private static Type FindType(string fullName)
         {
             return AppDomain.CurrentDomain.GetAssemblies()
@@ -52,7 +117,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             bool enableObjectToggle = false, string toggleName = "Flipbook",
             bool enableMenu = true,
             bool enableAudioSource = false, AudioClip audioClip = null,
-            Vector3? quadScale = null)
+            Vector3? quadScale = null,
+            bool includeDirectionGuide = true)
         {
             var prefabName = $"{baseName}_Flipbook";
             var prefabPath = $"{outputFolderPath}/{prefabName}.prefab";
@@ -94,10 +160,14 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 if (enableObjectToggle)
                     TryAttachObjectToggleAndMenuItem(root, quad, toggleName, enableMenu, audioObj);
 
-                // Ensure child order: [MA Menu(0)] → [Audio(1)] → Quad
+                // Ensure child order: [MA Menu(0)] → [Audio(1)] → Quad → [DirectionGuide]
                 if (audioObj != null)
                     audioObj.transform.SetSiblingIndex(1);
                 quad.transform.SetSiblingIndex(audioObj != null ? 2 : 1);
+
+                // EditorOnly front/back direction guide (stripped on build)
+                if (includeDirectionGuide)
+                    AttachDirectionGuide(root, resolvedScale);
 
                 // Save prefab
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
@@ -123,7 +193,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             bool enableMenu = true,
             bool enableAudioSource = false,
             AudioClip audioClip = null,
-            Vector3? quadScale = null)
+            Vector3? quadScale = null,
+            bool includeDirectionGuide = true)
         {
             var prefabName = $"{baseName}_FlipbookMultiPage";
             var prefabPath = $"{outputFolderPath}/{prefabName}.prefab";
@@ -181,10 +252,14 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 if (enableMergeAnimator)
                     TryAttachMergeAnimator(root, controller);
 
-                // Ensure child order: MA Menu(0) → Audio(1) → Pages(2)
+                // Ensure child order: MA Menu(0) → Audio(1) → Pages(2) → [DirectionGuide]
                 if (audioObj != null)
                     audioObj.transform.SetSiblingIndex(1);
                 pagesObj.transform.SetSiblingIndex(audioObj != null ? 2 : 1);
+
+                // EditorOnly front/back direction guide (stripped on build)
+                if (includeDirectionGuide)
+                    AttachDirectionGuide(root, resolvedScale);
 
                 // Save prefab
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
