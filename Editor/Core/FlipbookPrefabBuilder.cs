@@ -51,11 +51,13 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
         internal static string Build(Material material, string outputFolderPath, string baseName,
             bool enableObjectToggle = false, string toggleName = "Flipbook",
             bool enableMenu = true,
-            bool enableAudioSource = false, AudioClip audioClip = null)
+            bool enableAudioSource = false, AudioClip audioClip = null,
+            Vector3? quadScale = null)
         {
             var prefabName = $"{baseName}_Flipbook";
             var prefabPath = $"{outputFolderPath}/{prefabName}.prefab";
             var root = new GameObject(prefabName);
+            var resolvedScale = quadScale ?? Vector3.one;
 
             try
             {
@@ -63,6 +65,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 quad.name = FlipbookConstants.QuadObjectName;
                 quad.transform.SetParent(root.transform, false);
+                quad.transform.localScale = resolvedScale;
                 var renderer = quad.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial = material;
 
@@ -119,11 +122,13 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             bool enableMergeAnimator = true,
             bool enableMenu = true,
             bool enableAudioSource = false,
-            AudioClip audioClip = null)
+            AudioClip audioClip = null,
+            Vector3? quadScale = null)
         {
             var prefabName = $"{baseName}_FlipbookMultiPage";
             var prefabPath = $"{outputFolderPath}/{prefabName}.prefab";
             var root = new GameObject(prefabName);
+            var resolvedScale = quadScale ?? Vector3.one;
 
             try
             {
@@ -141,6 +146,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                     var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
                     quad.name = FlipbookConstants.QuadObjectName;
                     quad.transform.SetParent(pageObj.transform, false);
+                    quad.transform.localScale = resolvedScale;
 
                     var renderer = quad.GetComponent<MeshRenderer>();
                     renderer.sharedMaterial = materials[i];

@@ -37,6 +37,36 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             }
         }
 
+        internal static (int width, int height) GetSourceDimensions(Texture2D texture)
+        {
+            if (texture == null) return (0, 0);
+
+            var assetPath = AssetDatabase.GetAssetPath(texture);
+            if (!string.IsNullOrEmpty(assetPath) && AssetImporter.GetAtPath(assetPath) is TextureImporter importer)
+            {
+                importer.GetSourceTextureWidthAndHeight(out var srcWidth, out var srcHeight);
+                if (srcWidth > 0 && srcHeight > 0)
+                    return (srcWidth, srcHeight);
+            }
+
+            return (texture.width, texture.height);
+        }
+
+        internal static (int width, int height) GetSourceDimensionsAtPath(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath)) return (0, 0);
+
+            if (AssetImporter.GetAtPath(assetPath) is TextureImporter importer)
+            {
+                importer.GetSourceTextureWidthAndHeight(out var srcWidth, out var srcHeight);
+                if (srcWidth > 0 && srcHeight > 0)
+                    return (srcWidth, srcHeight);
+            }
+
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+            return tex != null ? (tex.width, tex.height) : (0, 0);
+        }
+
         internal static Texture2D MakeReadable(Texture2D source, int width, int height)
         {
             var prev = RenderTexture.active;
