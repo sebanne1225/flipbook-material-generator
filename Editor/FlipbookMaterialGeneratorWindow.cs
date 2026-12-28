@@ -703,9 +703,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             // Size estimate
             if (hasInput && hasOutputName && !exceedsFrameLimit && estimatedFrameCount > 0)
             {
-                var estimatedBytes = EstimateTextureBytes(estimatedFrameCount);
+                var expectedFormat = ResolveExpectedFormat(out var isUncompressedFallback);
+                var estimatedBytes = EstimateTextureBytes(estimatedFrameCount, expectedFormat);
                 var estimatedMB = estimatedBytes / (1024f * 1024f);
-                DrawSubInfo($"推定テクスチャメモリー増加: +{estimatedMB:F1}MB (PC/DXT5)");
+                var formatLabel = FlipbookGeneratorUtility.FormatTextureFormatLabel(expectedFormat, isUncompressedFallback);
+                DrawSubInfo($"推定テクスチャメモリー増加: +{estimatedMB:F1}MB ({formatLabel})");
             }
 
             using (new EditorGUI.DisabledScope(!hasInput || !hasOutputName || exceedsFrameLimit))
@@ -799,10 +801,27 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             EditorGUILayout.EndScrollView();
         }
 
-        private long EstimateTextureBytes(int frameCount)
+        private TextureFormat ResolveExpectedFormat(out bool isUncompressedFallback)
         {
+            isUncompressedFallback = false;
+            if (_outputMode == OutputMode.Texture2DArray
+                && !FlipbookArrayBuilder.IsPcStandaloneTarget(EditorUserBuildSettings.activeBuildTarget))
+            {
+                isUncompressedFallback = true;
+                return TextureFormat.RGBA32;
+            }
+
+            return FlipbookFileUtility.ResolveTextureFormat(false, CompressionPreference.SizePriority);
+        }
+
+        private long EstimateTextureBytes(int frameCount, TextureFormat format)
+        {
+            var defaultCell = _outputMode == OutputMode.Texture2DArray
+                ? FlipbookLayout.DefaultArrayCellSize
+                : FlipbookLayout.DefaultSheetCellSize;
             return FlipbookGeneratorUtility.EstimateTextureBytes(
-                _outputMode, frameCount, _maxSheetSize, _framesPerPage);
+                _outputMode, frameCount, _maxSheetSize, _framesPerPage,
+                defaultCell, defaultCell, format);
         }
 
         private int CountPngFiles(string inputPath)
@@ -869,16 +888,18 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             }
 
             var effectiveCount = limitCheck.EffectiveFrameCount;
-            var estimatedBytes = EstimateTextureBytes(effectiveCount);
+            var expectedFormat = ResolveExpectedFormat(out var isUncompressedFallback);
+            var estimatedBytes = EstimateTextureBytes(effectiveCount, expectedFormat);
             var estimatedMB = estimatedBytes / (1024f * 1024f);
+            var formatLabel = FlipbookGeneratorUtility.FormatTextureFormatLabel(expectedFormat, isUncompressedFallback);
 
             result.Lines.Add($"Mode: Texture2DArray");
             result.Lines.Add($"Frames: {effectiveCount}" + (limitCheck.TrimmedSingleFrame ? $" (元 {count} から末尾 1 枚除外)" : ""));
-            result.Lines.Add($"推定テクスチャメモリー増加: +{estimatedMB:F1}MB (PC/DXT5)");
+            result.Lines.Add($"推定テクスチャメモリー増加: +{estimatedMB:F1}MB ({formatLabel})");
 
             FlipbookGeneratorLog.Info(
                 $"[Dry Run] Mode: Texture2DArray, Frames: {effectiveCount}" +
-                $", Estimated: ~{estimatedMB:F1}MB (DXT5)");
+                $", Estimated: ~{estimatedMB:F1}MB ({formatLabel})");
 
             if (limitCheck.TrimmedSingleFrame)
                 result.Lines.Add($"※ {limitCheck.Reason}");
@@ -943,11 +964,13 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                     $"[Dry Run] Output exceeds {_maxSheetSize}px. Quest compatibility may be affected.");
             }
 
-            var lilEstBytes = EstimateTextureBytes(frameCount);
+            var lilExpectedFormat = ResolveExpectedFormat(out var lilFallback);
+            var lilEstBytes = EstimateTextureBytes(frameCount, lilExpectedFormat);
             var lilEstMB = lilEstBytes / (1024f * 1024f);
-            result.Lines.Add($"推定テクスチャメモリー増加: +{lilEstMB:F1}MB (PC/DXT5)");
+            var lilFormatLabel = FlipbookGeneratorUtility.FormatTextureFormatLabel(lilExpectedFormat, lilFallback);
+            result.Lines.Add($"推定テクスチャメモリー増加: +{lilEstMB:F1}MB ({lilFormatLabel})");
 
-            FlipbookGeneratorLog.Info($"[Dry Run] Estimated: ~{lilEstMB:F1}MB (DXT5)");
+            FlipbookGeneratorLog.Info($"[Dry Run] Estimated: ~{lilEstMB:F1}MB ({lilFormatLabel})");
 
             result.Lines.Add("");
             result.Lines.Add($"生成予定: 1 SpriteSheet, 1 Material" + (_generatePrefab ? ", 1 Prefab" : ""));
@@ -974,9 +997,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             result.Lines.Add($"Pages: {preview}");
             result.Lines.Add($"Sheet per page: {sheetWidth}x{sheetHeight}px ({columns}x{rows})");
 
-            var mpsEstBytes = EstimateTextureBytes(count);
+            var mpsExpectedFormat = ResolveExpectedFormat(out var mpsFallback);
+            var mpsEstBytes = EstimateTextureBytes(count, mpsExpectedFormat);
             var mpsEstMB = mpsEstBytes / (1024f * 1024f);
-            result.Lines.Add($"推定テクスチャメモリー増加: +{mpsEstMB:F1}MB (PC/DXT5)");
+            var mpsFormatLabel = FlipbookGeneratorUtility.FormatTextureFormatLabel(mpsExpectedFormat, mpsFallback);
+            result.Lines.Add($"推定テクスチャメモリー増加: +{mpsEstMB:F1}MB ({mpsFormatLabel})");
 
             result.Lines.Add($"生成予定: {pageCount} sheets, {pageCount} materials, " +
                 $"{pageCount} AnimationClips, 1 AnimatorController" +
@@ -985,7 +1010,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             FlipbookGeneratorLog.Info(
                 $"[Dry Run] Mode: MultiPageSequence, Total frames: {count}, " +
                 $"Pages: {preview}, Sheet per page: {sheetWidth}x{sheetHeight}px ({columns}x{rows}), FPS: {_fps}, " +
-                $"Estimated: ~{mpsEstMB:F1}MB (DXT5)");
+                $"Estimated: ~{mpsEstMB:F1}MB ({mpsFormatLabel})");
 
             FlipbookGeneratorLog.Info(
                 $"[Dry Run] 生成予定: {pageCount} sheets, {pageCount} materials, " +
@@ -1103,9 +1128,15 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 result.PingAssetPath = matPath;
             }
 
-            var arrEstBytes = EstimateTextureBytes(frames.Length);
-            var arrEstMB = arrEstBytes / (1024f * 1024f);
-            result.Lines.Add($"推定テクスチャメモリー増加: +{arrEstMB:F1}MB (PC/DXT5)");
+            var arrActualBytes = FlipbookGeneratorUtility.CalculateActualTextureBytes(texArray);
+            var arrActualMB = arrActualBytes / (1024f * 1024f);
+            var arrFormatLabel = FlipbookGeneratorUtility.FormatTextureFormatLabel(
+                arrayResult.ActualFormat, arrayResult.IsUncompressedFallback);
+            result.Lines.Add($"テクスチャメモリー: +{arrActualMB:F1}MB ({arrFormatLabel}, {arrayResult.CellWidth}x{arrayResult.CellHeight}px × {arrayResult.TotalFrames})");
+            if (arrayResult.IsUncompressedFallback)
+            {
+                result.Lines.Add("⚠ ビルド先が PC (Windows) ではないため無圧縮 (RGBA32) で生成されました。");
+            }
 
             AppendSettingsLines(result);
             return result;
@@ -1138,7 +1169,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 $"Generation complete: {sheetResult.TotalFrames} frames -> {sheetPath}, {matPath}");
 
             result.Lines.Add($"生成完了: {sheetResult.TotalFrames} フレーム, FPS: {_fps}");
-            result.Lines.Add($"Grid: {sheetResult.Columns}x{sheetResult.Rows}, Sheet: {sheetResult.Columns * sheetResult.TextureSize}x{sheetResult.Rows * sheetResult.TextureSize}px");
+            result.Lines.Add($"Grid: {sheetResult.Columns}x{sheetResult.Rows}, Sheet: {sheetResult.SheetWidth}x{sheetResult.SheetHeight}px");
             result.Lines.Add("");
             result.Lines.Add($"SpriteSheet: {Path.GetFileName(sheetPath)}");
             result.Lines.Add($"Material: {Path.GetFileName(matPath)}");
@@ -1157,9 +1188,10 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 result.PingAssetPath = matPath;
             }
 
-            var lilGenEstBytes = EstimateTextureBytes(frames.Length);
-            var lilGenEstMB = lilGenEstBytes / (1024f * 1024f);
-            result.Lines.Add($"推定テクスチャメモリー増加: +{lilGenEstMB:F1}MB (PC/DXT5)");
+            var lilActualBytes = FlipbookGeneratorUtility.CalculateActualTextureBytes(sheetTexture);
+            var lilActualMB = lilActualBytes / (1024f * 1024f);
+            var lilFormatLabel = FlipbookGeneratorUtility.FormatTextureFormatLabel(sheetResult.ActualFormat);
+            result.Lines.Add($"テクスチャメモリー: +{lilActualMB:F1}MB ({lilFormatLabel})");
 
             AppendSettingsLines(result);
             return result;
@@ -1189,6 +1221,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             // Determine transparency once across the entire sequence so all pages share the same format.
             var sequenceHasAlpha = FlipbookFileUtility.HasTransparency(allFrames);
             var materials = new Material[splitResult.PageCount];
+            long totalActualSheetBytes = 0;
+            var actualSheetFormat = TextureFormat.DXT1;
             for (var i = 0; i < splitResult.PageCount; i++)
             {
                 var page = splitResult.Pages[i];
@@ -1208,6 +1242,9 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                     result.Lines.Add($"Page {i + 1} のスプライトシート読み込みに失敗しました。");
                     return result;
                 }
+
+                totalActualSheetBytes += FlipbookGeneratorUtility.CalculateActualTextureBytes(sheetTex);
+                actualSheetFormat = sheetResult.ActualFormat;
 
                 var mat = FlipbookMaterialBuilder.BuildForSequence(sheetResult, sheetTex, matPath);
                 if (mat == null) { result.Success = false; result.Lines.Add($"Page {i + 1} の Material 生成に失敗しました。"); return result; }
@@ -1278,9 +1315,9 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 result.PingAssetPath = controllerPath;
             }
 
-            var mpsGenEstBytes = EstimateTextureBytes(allFrames.Length);
-            var mpsGenEstMB = mpsGenEstBytes / (1024f * 1024f);
-            result.Lines.Add($"推定テクスチャメモリー増加: +{mpsGenEstMB:F1}MB (PC/DXT5)");
+            var mpsActualMB = totalActualSheetBytes / (1024f * 1024f);
+            var mpsFormatLabel = FlipbookGeneratorUtility.FormatTextureFormatLabel(actualSheetFormat);
+            result.Lines.Add($"テクスチャメモリー: +{mpsActualMB:F1}MB ({mpsFormatLabel})");
 
             AppendSettingsLines(result);
             return result;
