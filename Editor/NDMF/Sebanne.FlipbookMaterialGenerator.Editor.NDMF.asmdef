@@ -1,0 +1,28 @@
+{
+  "name": "Sebanne.FlipbookMaterialGenerator.Editor.NDMF",
+  "rootNamespace": "Sebanne.FlipbookMaterialGenerator.Editor.NDMF",
+  "references": [
+    "Sebanne.FlipbookMaterialGenerator",
+    "Sebanne.FlipbookMaterialGenerator.Editor",
+    "nadena.dev.ndmf"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "FLIPBOOK_HAS_NDMF"
+  ],
+  "versionDefines": [
+    {
+      "name": "nadena.dev.ndmf",
+      "expression": "",
+      "define": "FLIPBOOK_HAS_NDMF"
+    }
+  ],
+  "noEngineReferences": false
+}
