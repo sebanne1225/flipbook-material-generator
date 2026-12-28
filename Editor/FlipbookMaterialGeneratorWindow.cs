@@ -238,7 +238,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 if (_videoFile != null && !FlipbookVideoConverter.IsVideoFile(AssetDatabase.GetAssetPath(_videoFile)))
                 {
                     EditorGUILayout.HelpBox(
-                        "対応形式: mp4, webm, mov, avi, mkv",
+                        "対応形式: mp4, webm, mov, avi, mkv, gif",
                         MessageType.Warning);
                 }
 
@@ -269,9 +269,10 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 if (_videoInfo != null)
                 {
                     var fullEstimatedFrames = FlipbookGeneratorUtility.EstimateFrameCount(_videoInfo.Duration, _fps);
+                    var alphaNote = _videoInfo.HasPotentialAlpha ? ", 透過あり" : "";
                     EditorGUILayout.HelpBox(
                         $"元動画: {_videoInfo.Width}x{_videoInfo.Height}, " +
-                        $"{_videoInfo.Fps:F1}fps, {_videoInfo.Duration:F1}秒\n" +
+                        $"{_videoInfo.Fps:F1}fps, {_videoInfo.Duration:F1}秒{alphaNote}\n" +
                         $"書き出し {_fps:F1}fps → 推定 {fullEstimatedFrames} フレーム",
                         MessageType.Info);
                 }
@@ -717,7 +718,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             // Size estimate
             if (hasInput && hasOutputName && !exceedsFrameLimit && estimatedFrameCount > 0)
             {
-                var expectedFormat = ResolveExpectedFormat(out var isUncompressedFallback);
+                var hasAlphaHint = _inputMode == InputMode.VideoFile && _videoInfo != null && _videoInfo.HasPotentialAlpha;
+                var expectedFormat = ResolveExpectedFormat(out var isUncompressedFallback, hasAlphaHint);
                 var estimatedBytes = EstimateTextureBytes(estimatedFrameCount, expectedFormat, previewSrcW, previewSrcH);
                 var estimatedMB = estimatedBytes / (1024f * 1024f);
                 var formatLabel = FlipbookGeneratorUtility.FormatTextureFormatLabel(expectedFormat, isUncompressedFallback);
@@ -1505,17 +1507,18 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                         "MultiPageSequence モードの使用を検討してください。");
             }
 
+            var hasAlphaHint = _videoInfo.HasPotentialAlpha;
             FlipbookResultInfo result;
             switch (_outputMode)
             {
                 case OutputMode.Texture2DArray:
-                    result = RunDryRunArray(estimatedFrames, srcW, srcH, allowSingleFrameTrim: true);
+                    result = RunDryRunArray(estimatedFrames, srcW, srcH, allowSingleFrameTrim: true, hasAlphaHint: hasAlphaHint);
                     break;
                 case OutputMode.LilToon:
-                    result = RunDryRunLilToon(estimatedFrames, srcW, srcH, allowSingleFrameTrim: true);
+                    result = RunDryRunLilToon(estimatedFrames, srcW, srcH, allowSingleFrameTrim: true, hasAlphaHint: hasAlphaHint);
                     break;
                 case OutputMode.MultiPageSequence:
-                    result = RunDryRunMultiPage(estimatedFrames, srcW, srcH);
+                    result = RunDryRunMultiPage(estimatedFrames, srcW, srcH, hasAlphaHint: hasAlphaHint);
                     break;
                 default:
                     return null;
@@ -1549,8 +1552,17 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             var trimDuration = _enableTrim ? _trimDuration : 0f;
             var effectiveExtractRes = FlipbookLayout.ResolveEffectiveExtractResolution(
                 _extractMaxResolution, _outputMode, _frameResolutionMode);
-            var frames = FlipbookVideoConverter.ExtractFrames(fullPath, _fps, effectiveExtractRes, trimStart, trimDuration);
-            if (frames.Length == 0) return null;
+            var frames = FlipbookVideoConverter.ExtractFrames(
+                fullPath, _fps, effectiveExtractRes, trimStart, trimDuration, out var extractError, _videoInfo);
+            if (frames.Length == 0)
+            {
+                return new FlipbookResultInfo
+                {
+                    Success = false,
+                    ModeName = _outputMode.ToString(),
+                    Lines = { string.IsNullOrEmpty(extractError) ? "動画からフレームを抽出できませんでした。" : extractError },
+                };
+            }
 
             try
             {

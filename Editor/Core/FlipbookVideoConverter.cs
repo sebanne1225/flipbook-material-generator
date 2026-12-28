@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -13,7 +14,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 {
     internal static class FlipbookVideoConverter
     {
-        private static readonly string[] VideoExtensions = { ".mp4", ".webm", ".mov", ".avi", ".mkv" };
+        private static readonly string[] VideoExtensions = { ".mp4", ".webm", ".mov", ".avi", ".mkv", ".gif" };
+        private static HashSet<string> _cachedVideoDecoders;
 
         internal sealed class VideoInfo
         {
@@ -22,6 +24,36 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             internal int Height;
             internal float Duration;
             internal bool HasAudioTrack;
+            internal string CodecName;
+            internal string PixelFormat;
+            internal bool HasAlphaModeTag;
+
+            internal bool IsGif => string.Equals(CodecName, "gif", StringComparison.OrdinalIgnoreCase);
+
+            internal bool HasPotentialAlpha
+            {
+                get
+                {
+                    if (HasAlphaModeTag || IsGif) return true;
+                    if (string.IsNullOrEmpty(PixelFormat)) return false;
+                    var pf = PixelFormat.ToLowerInvariant();
+                    return pf.Contains("yuva")
+                        || pf.Contains("rgba")
+                        || pf.Contains("bgra")
+                        || pf.Contains("argb")
+                        || pf.Contains("abgr")
+                        || pf == "pal8";
+                }
+            }
+        }
+
+        internal sealed class ExtractionPlan
+        {
+            internal bool CanProceed;
+            internal string InputDecoder;
+            internal string CacheModeTag;
+            internal string VideoFilter;
+            internal string ErrorMessage;
         }
 
         internal static bool IsVideoFile(string assetPath)
@@ -56,12 +88,60 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             }
         }
 
+        internal static bool HasVideoDecoder(string decoderName)
+        {
+            if (string.IsNullOrEmpty(decoderName)) return false;
+            if (_cachedVideoDecoders == null)
+                _cachedVideoDecoders = QueryAvailableVideoDecoders();
+            return _cachedVideoDecoders.Contains(decoderName);
+        }
+
+        internal static HashSet<string> ParseVideoDecodersOutput(string output)
+        {
+            var decoders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(output)) return decoders;
+
+            var regex = new Regex(@"^\s*V\S{5}\s+(\S+)", RegexOptions.Multiline);
+            foreach (Match m in regex.Matches(output))
+            {
+                decoders.Add(m.Groups[1].Value.Trim());
+            }
+            return decoders;
+        }
+
+        private static HashSet<string> QueryAvailableVideoDecoders()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo("ffmpeg", "-hide_banner -decoders")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    var output = proc.StandardOutput.ReadToEnd();
+                    proc.StandardError.ReadToEnd();
+                    proc.WaitForExit(5000);
+                    if (proc.ExitCode == 0)
+                        return ParseVideoDecodersOutput(output);
+                }
+            }
+            catch (Exception e)
+            {
+                FlipbookGeneratorLog.Warn($"Failed to query ffmpeg decoders: {e.Message}");
+            }
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
         internal static VideoInfo Probe(string fullPath)
         {
             try
             {
                 var psi = new ProcessStartInfo("ffprobe",
-                    $"-v error -select_streams v:0 -show_entries stream=r_frame_rate,width,height -show_entries format=duration -of json \"{fullPath}\"")
+                    $"-v error -select_streams v:0 -show_entries stream=r_frame_rate,width,height,codec_name,pix_fmt,duration,nb_frames:stream_tags=alpha_mode -show_entries format=duration -of json \"{fullPath}\"")
                 {
                     CreateNoWindow = true,
                     UseShellExecute = false,
@@ -75,7 +155,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                     proc.WaitForExit(10000);
                     if (proc.ExitCode != 0) return null;
                     var info = ParseProbeOutput(output);
-                    info.HasAudioTrack = CheckAudioTrack(fullPath);
+                    info.HasAudioTrack = !info.IsGif && CheckAudioTrack(fullPath);
                     return info;
                 }
             }
@@ -86,11 +166,102 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             }
         }
 
+        internal static ExtractionPlan BuildExtractionPlan(
+            VideoInfo info,
+            string fullPath,
+            float fps,
+            int maxResolution,
+            Func<string, bool> hasDecoder = null)
+        {
+            var decoderCheck = hasDecoder ?? HasVideoDecoder;
+            var fpsStr = fps.ToString("0.####", CultureInfo.InvariantCulture);
+            var baseScale = $"fps={fpsStr},scale={maxResolution}:{maxResolution}:force_original_aspect_ratio=decrease";
+            var ext = string.IsNullOrEmpty(fullPath) ? "" : Path.GetExtension(fullPath);
+
+            var codec = info?.CodecName?.ToLowerInvariant() ?? "";
+            var isGif = (info != null && info.IsGif) || string.Equals(ext, ".gif", StringComparison.OrdinalIgnoreCase);
+
+            if (isGif)
+            {
+                return new ExtractionPlan
+                {
+                    CanProceed = true,
+                    InputDecoder = null,
+                    CacheModeTag = "v2|gif|rgba",
+                    VideoFilter = $"{baseScale},format=rgba",
+                };
+            }
+
+            var hasAlpha = info != null && info.HasPotentialAlpha;
+            if (hasAlpha && (codec == "vp9" || codec == "vp8"))
+            {
+                var requiredDecoder = codec == "vp9" ? "libvpx-vp9" : "libvpx";
+                if (!decoderCheck(requiredDecoder))
+                {
+                    return new ExtractionPlan
+                    {
+                        CanProceed = false,
+                        InputDecoder = requiredDecoder,
+                        CacheModeTag = $"v2|{requiredDecoder}|rgba",
+                        ErrorMessage =
+                            $"透過 WebM ({codec.ToUpperInvariant()}) の変換に必要なデコーダ '{requiredDecoder}' が現在の FFmpeg に含まれていません。\n" +
+                            "透過を失ったまま変換せず中止しました。libvpx / libvpx-vp9 対応の FFmpeg をインストールしてください。",
+                    };
+                }
+
+                return new ExtractionPlan
+                {
+                    CanProceed = true,
+                    InputDecoder = requiredDecoder,
+                    CacheModeTag = $"v2|{requiredDecoder}|rgba",
+                    VideoFilter = $"{baseScale},format=rgba",
+                };
+            }
+
+            if (hasAlpha)
+            {
+                return new ExtractionPlan
+                {
+                    CanProceed = true,
+                    InputDecoder = null,
+                    CacheModeTag = $"v2|alpha-{codec}|rgba",
+                    VideoFilter = $"{baseScale},format=rgba",
+                };
+            }
+
+            return new ExtractionPlan
+            {
+                CanProceed = true,
+                InputDecoder = null,
+                CacheModeTag = "v2|default",
+                VideoFilter = baseScale,
+            };
+        }
+
         internal static Texture2D[] ExtractFrames(string fullPath, float fps, int maxResolution,
             float startTime = 0f, float duration = 0f)
         {
+            return ExtractFrames(fullPath, fps, maxResolution, startTime, duration, out _);
+        }
+
+        internal static Texture2D[] ExtractFrames(string fullPath, float fps, int maxResolution,
+            float startTime, float duration, out string errorMessage, VideoInfo videoInfo = null)
+        {
+            errorMessage = null;
+            var probed = videoInfo ?? Probe(fullPath);
+            var plan = BuildExtractionPlan(probed, fullPath, fps, maxResolution);
+            if (!plan.CanProceed)
+            {
+                errorMessage = plan.ErrorMessage;
+                FlipbookGeneratorLog.Error(plan.ErrorMessage);
+                return Array.Empty<Texture2D>();
+            }
+
             var mtime = File.GetLastWriteTimeUtc(fullPath).Ticks;
-            var cacheKey = $"{fullPath}|{fps}|{maxResolution}|{startTime:F2}|{duration:F2}|{mtime}";
+            var fpsStr = fps.ToString("0.####", CultureInfo.InvariantCulture);
+            var startStr = startTime.ToString("F2", CultureInfo.InvariantCulture);
+            var durStr = duration.ToString("F2", CultureInfo.InvariantCulture);
+            var cacheKey = $"{fullPath}|{fpsStr}|{maxResolution}|{startStr}|{durStr}|{mtime}|{plan.CacheModeTag}";
             var hash = ComputeShortHash(cacheKey);
             var tempDir = Path.Combine(Path.GetTempPath(), "FlipbookFrames", hash);
 
@@ -100,22 +271,22 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 var cached = Directory.Exists(tempDir) && Directory.GetFiles(tempDir, "*.png").Length > 0;
                 if (cached)
                 {
-                    FlipbookGeneratorLog.Info("Using cached frames.");
+                    FlipbookGeneratorLog.Info($"Using cached frames ({plan.CacheModeTag}).");
                 }
                 else
                 {
                     Directory.CreateDirectory(tempDir);
                     EditorUtility.DisplayProgressBar("Flipbook Material Generator", "動画を PNG に変換中...", 0.5f);
 
-                    var scaleFilter = $"fps={fps},scale={maxResolution}:{maxResolution}:force_original_aspect_ratio=decrease";
                     var outputPattern = Path.Combine(tempDir, "frame_%04d.png").Replace('\\', '/');
 
                     var hasTrim = startTime > 0f || duration > 0f;
-                    var ssArg = hasTrim ? $"-ss {startTime:F2} " : "";
-                    var tArg = duration > 0f ? $"-t {duration:F2} " : "";
+                    var ssArg = hasTrim ? $"-ss {startStr} " : "";
+                    var decoderArg = !string.IsNullOrEmpty(plan.InputDecoder) ? $"-c:v {plan.InputDecoder} " : "";
+                    var tArg = duration > 0f ? $"-t {durStr} " : "";
 
-                    var psi = new ProcessStartInfo("ffmpeg",
-                        $"{ssArg}-i \"{fullPath}\" {tArg}-vf \"{scaleFilter}\" \"{outputPattern}\"")
+                    var args = $"{ssArg}{decoderArg}-i \"{fullPath}\" {tArg}-vf \"{plan.VideoFilter}\" \"{outputPattern}\"";
+                    var psi = new ProcessStartInfo("ffmpeg", args)
                     {
                         CreateNoWindow = true,
                         UseShellExecute = false,
@@ -129,7 +300,12 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                         proc.WaitForExit(300000); // 5 min timeout
                         if (proc.ExitCode != 0)
                         {
-                            FlipbookGeneratorLog.Error($"FFmpeg failed (exit {proc.ExitCode}): {stderr}");
+                            // Clean up partial cache dir on failure
+                            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+                            errorMessage = !string.IsNullOrEmpty(plan.InputDecoder)
+                                ? $"FFmpeg 変換に失敗しました（デコーダ: {plan.InputDecoder}, exit {proc.ExitCode}）。透過を失うため不透明変換へは切り替えず中止しました。"
+                                : $"FFmpeg 変換に失敗しました（exit {proc.ExitCode}）。";
+                            FlipbookGeneratorLog.Error($"FFmpeg failed (exit {proc.ExitCode}, args={args}): {stderr}");
                             return Array.Empty<Texture2D>();
                         }
                     }
@@ -143,6 +319,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
                 if (pngFiles.Length == 0)
                 {
+                    errorMessage = "FFmpeg からフレームを 1 枚も抽出できませんでした。";
                     FlipbookGeneratorLog.Error("FFmpeg produced no frames.");
                     return Array.Empty<Texture2D>();
                 }
@@ -151,7 +328,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 foreach (var pngFile in pngFiles)
                 {
                     var bytes = File.ReadAllBytes(pngFile);
-                    var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
                     if (tex.LoadImage(bytes))
                     {
                         frames.Add(tex);
@@ -165,11 +342,12 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
                 if (frames.Count == 0)
                 {
+                    errorMessage = "抽出した PNG フレームを読み込めませんでした。";
                     FlipbookGeneratorLog.Error("No frames could be loaded from FFmpeg output.");
                     return Array.Empty<Texture2D>();
                 }
 
-                FlipbookGeneratorLog.Info($"Extracted {frames.Count} frame(s) from video.");
+                FlipbookGeneratorLog.Info($"Extracted {frames.Count} frame(s) from video ({plan.CacheModeTag}).");
                 return frames.ToArray();
             }
             finally
@@ -192,7 +370,9 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
             // Cache check: skip extraction if WAV exists with matching settings
             var mtime = File.GetLastWriteTimeUtc(videoFullPath).Ticks;
-            var cacheKey = $"{videoFullPath}|{startTime:F2}|{duration:F2}|{mtime}";
+            var startStr = startTime.ToString("F2", CultureInfo.InvariantCulture);
+            var durStr = duration.ToString("F2", CultureInfo.InvariantCulture);
+            var cacheKey = $"{videoFullPath}|{startStr}|{durStr}|{mtime}";
             var cacheKeyPath = Path.Combine(dirFullPath, "audio_cache_key.txt");
             if (File.Exists(wavFullPath) && File.Exists(cacheKeyPath) && File.ReadAllText(cacheKeyPath) == cacheKey)
             {
@@ -214,8 +394,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 EditorUtility.DisplayProgressBar("Flipbook Material Generator", "音声を抽出中...", 0.5f);
 
                 var hasTrim = startTime > 0f || duration > 0f;
-                var ssArg = hasTrim ? $"-ss {startTime:F2} " : "";
-                var tArg = duration > 0f ? $"-t {duration:F2} " : "";
+                var ssArg = hasTrim ? $"-ss {startStr} " : "";
+                var tArg = duration > 0f ? $"-t {durStr} " : "";
 
                 var ffmpegArgs = $"-y {ssArg}-i \"{videoFullPath}\" {tArg}-vn -acodec pcm_s16le \"{wavFullPath}\"";
                 var psi = new ProcessStartInfo("ffmpeg", ffmpegArgs)
@@ -289,30 +469,63 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             }
         }
 
-        private static VideoInfo ParseProbeOutput(string json)
+        internal static VideoInfo ParseProbeOutput(string json)
         {
             var info = new VideoInfo();
+            if (string.IsNullOrEmpty(json)) return info;
 
             // r_frame_rate: "30/1" or "30000/1001"
             var fpsMatch = Regex.Match(json, @"""r_frame_rate""\s*:\s*""(\d+)/(\d+)""");
             if (fpsMatch.Success)
             {
-                var num = float.Parse(fpsMatch.Groups[1].Value);
-                var den = float.Parse(fpsMatch.Groups[2].Value);
+                var num = float.Parse(fpsMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+                var den = float.Parse(fpsMatch.Groups[2].Value, CultureInfo.InvariantCulture);
                 if (den > 0) info.Fps = num / den;
             }
 
             var widthMatch = Regex.Match(json, @"""width""\s*:\s*(\d+)");
             if (widthMatch.Success)
-                info.Width = int.Parse(widthMatch.Groups[1].Value);
+                info.Width = int.Parse(widthMatch.Groups[1].Value, CultureInfo.InvariantCulture);
 
             var heightMatch = Regex.Match(json, @"""height""\s*:\s*(\d+)");
             if (heightMatch.Success)
-                info.Height = int.Parse(heightMatch.Groups[1].Value);
+                info.Height = int.Parse(heightMatch.Groups[1].Value, CultureInfo.InvariantCulture);
 
-            var durationMatch = Regex.Match(json, @"""duration""\s*:\s*""([\d.]+)""");
-            if (durationMatch.Success)
-                info.Duration = float.Parse(durationMatch.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var codecMatch = Regex.Match(json, @"""codec_name""\s*:\s*""([^""]+)""");
+            if (codecMatch.Success)
+                info.CodecName = codecMatch.Groups[1].Value;
+
+            var pixFmtMatch = Regex.Match(json, @"""pix_fmt""\s*:\s*""([^""]+)""");
+            if (pixFmtMatch.Success)
+                info.PixelFormat = pixFmtMatch.Groups[1].Value;
+
+            var alphaModeMatch = Regex.Match(json, @"""alpha_mode""\s*:\s*""([^""]+)""");
+            if (alphaModeMatch.Success)
+                info.HasAlphaModeTag = alphaModeMatch.Groups[1].Value == "1";
+
+            // Prefer format.duration if present (last duration match in ffprobe json is usually format.duration)
+            var durationMatches = Regex.Matches(json, @"""duration""\s*:\s*""([\d.]+)""");
+            for (var i = durationMatches.Count - 1; i >= 0; i--)
+            {
+                if (float.TryParse(durationMatches[i].Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var dur)
+                    && dur > 0f)
+                {
+                    info.Duration = dur;
+                    break;
+                }
+            }
+
+            // Fallback for animated GIFs missing duration metadata: nb_frames / fps
+            if (info.Duration <= 0f && info.Fps > 0f)
+            {
+                var nbFramesMatch = Regex.Match(json, @"""nb_frames""\s*:\s*""(\d+)""");
+                if (nbFramesMatch.Success
+                    && int.TryParse(nbFramesMatch.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var nbFrames)
+                    && nbFrames > 0)
+                {
+                    info.Duration = nbFrames / info.Fps;
+                }
+            }
 
             return info;
         }
