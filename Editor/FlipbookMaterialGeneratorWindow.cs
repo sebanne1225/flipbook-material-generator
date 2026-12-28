@@ -1184,11 +1184,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 };
             }
 
+            var baseName = FlipbookGeneratorUtility.SanitizeSlotName(_outputName);
             var outputDir = ResolveSlotDir(inputPath);
             FlipbookFileUtility.EnsureAssetFolderExists(outputDir);
             if (_slotIndex > 0)
-                ClearSlotContents(outputDir);
-            var baseName = FlipbookGeneratorUtility.SanitizeSlotName(_outputName);
+                ClearSlotContents(outputDir, CollectPreservedPathsForOverwrite(outputDir, baseName));
 
             FlipbookResultInfo result;
             switch (_outputMode)
@@ -1580,11 +1580,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                     Array.Copy(frames, framesToUse, limitCheck.EffectiveFrameCount);
                 }
 
+                var baseName = FlipbookGeneratorUtility.SanitizeSlotName(_outputName);
                 var outputDir = ResolveSlotDirForVideo(assetPath);
                 FlipbookFileUtility.EnsureAssetFolderExists(outputDir);
                 if (_slotIndex > 0)
-                    ClearSlotContents(outputDir);
-                var baseName = FlipbookGeneratorUtility.SanitizeSlotName(_outputName);
+                    ClearSlotContents(outputDir, CollectPreservedPathsForOverwrite(outputDir, baseName));
 
                 FlipbookResultInfo result;
                 switch (_outputMode)
@@ -1758,29 +1758,97 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             _slotSummaries = summaries.ToArray();
         }
 
-        private static void ClearSlotContents(string slotDir)
+        private List<string> CollectPreservedPathsForOverwrite(string slotDir, string baseName)
         {
-            // Delete subfolders first (preserve Audio/)
-            foreach (var sub in AssetDatabase.GetSubFolders(slotDir))
+            var preserved = new List<string>();
+            if (_generatePrefab)
             {
-                if (Path.GetFileName(sub) == FlipbookConstants.AudioObjectName) continue;
-                FlipbookFileUtility.DeleteFolderAndMeta(sub);
+                if (_outputMode == OutputMode.MultiPageSequence)
+                    preserved.Add($"{slotDir}/Prefabs/{baseName}_FlipbookMultiPage.prefab");
+                else
+                    preserved.Add($"{slotDir}/{baseName}_Flipbook.prefab");
             }
 
-            // Delete remaining files directly under slot folder (preserve Audio/)
-            var guids = AssetDatabase.FindAssets("", new[] { slotDir });
-            foreach (var guid in guids)
+            if (_outputMode == OutputMode.Texture2DArray)
             {
-                var path = AssetDatabase.GUIDToAssetPath(guid);
-                var parent = Path.GetDirectoryName(path)?.Replace('\\', '/');
-                if (parent == slotDir)
+                preserved.Add($"{slotDir}/{baseName}_Array.asset");
+            }
+
+            return preserved;
+        }
+
+        internal static void ClearSlotContents(string slotDir, IEnumerable<string> preserveAssetPaths = null)
+        {
+            var normalizedSlotDir = slotDir.Replace('\\', '/').TrimEnd('/');
+            var preserveSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var preservedAncestorDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (preserveAssetPaths != null)
+            {
+                foreach (var rawPath in preserveAssetPaths)
                 {
-                    if (Path.GetFileName(path) == FlipbookConstants.AudioObjectName) continue;
-                    FlipbookFileUtility.DeleteFileAndMeta(path);
+                    if (string.IsNullOrEmpty(rawPath)) continue;
+                    var normalized = rawPath.Replace('\\', '/');
+                    preserveSet.Add(normalized);
+
+                    var dir = Path.GetDirectoryName(normalized)?.Replace('\\', '/');
+                    while (!string.IsNullOrEmpty(dir)
+                           && dir.Length > normalizedSlotDir.Length
+                           && dir.StartsWith(normalizedSlotDir + "/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        preservedAncestorDirs.Add(dir);
+                        dir = Path.GetDirectoryName(dir)?.Replace('\\', '/');
+                    }
                 }
             }
 
+            ClearDirectoryRecursive(normalizedSlotDir, normalizedSlotDir, preserveSet, preservedAncestorDirs);
             AssetDatabase.Refresh();
+        }
+
+        private static void ClearDirectoryRecursive(
+            string slotRootDir,
+            string currentDir,
+            HashSet<string> preserveSet,
+            HashSet<string> preservedAncestorDirs)
+        {
+            var fullCurrentDir = Path.GetFullPath(currentDir);
+            if (!Directory.Exists(fullCurrentDir)) return;
+
+            foreach (var subFull in Directory.GetDirectories(fullCurrentDir))
+            {
+                var subName = Path.GetFileName(subFull);
+                var subAssetPath = $"{currentDir}/{subName}";
+
+                // Always preserve Audio/ directly under slot root
+                if (string.Equals(currentDir, slotRootDir, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(subName, FlipbookConstants.AudioObjectName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (preservedAncestorDirs.Contains(subAssetPath))
+                {
+                    ClearDirectoryRecursive(slotRootDir, subAssetPath, preserveSet, preservedAncestorDirs);
+                }
+                else
+                {
+                    FlipbookFileUtility.DeleteFolderAndMeta(subAssetPath);
+                }
+            }
+
+            foreach (var fileFull in Directory.GetFiles(fullCurrentDir))
+            {
+                var fileName = Path.GetFileName(fileFull);
+                if (fileName.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var fileAssetPath = $"{currentDir}/{fileName}";
+                if (preserveSet.Contains(fileAssetPath))
+                    continue;
+
+                FlipbookFileUtility.DeleteFileAndMeta(fileAssetPath);
+            }
         }
 
 
