@@ -19,8 +19,6 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
     internal static class FlipbookArrayBuilder
     {
-        private const int DefaultFrameSize = 256;
-
         internal static FlipbookArrayResult Build(Texture2D[] frames, string outputPath)
         {
             if (frames == null || frames.Length == 0)
@@ -29,7 +27,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 return null;
             }
 
-            var frameSize = DefaultFrameSize;
+            var frameSize = FlipbookLayout.DefaultSheetCellSize;
             var texArray = new Texture2DArray(
                 frameSize, frameSize, frames.Length, TextureFormat.RGBA32, false);
 

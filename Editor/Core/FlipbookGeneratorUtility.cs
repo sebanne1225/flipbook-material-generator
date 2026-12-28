@@ -9,7 +9,6 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 {
     internal static class FlipbookGeneratorUtility
     {
-        private const int BaseFrameSize = 256;
         private const int Dxt5BytesPerPixel = 1;
         internal const float MinFps = 0.1f;
 
@@ -57,7 +56,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
         {
             if (frameCount <= 0 || maxSheetSize <= 0) return 0;
 
-            var maxFrames = FlipbookSheetBuilder.CalculateMaxFrames(maxSheetSize);
+            var maxFrames = FlipbookLayout.CalculateMaxFrames(outputMode, maxSheetSize);
             if (maxFrames <= 0) return 0;
 
             switch (outputMode)
@@ -65,35 +64,29 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 case OutputMode.Texture2DArray:
                 {
                     var effective = Mathf.Min(frameCount, maxFrames);
-                    return (long)effective * BaseFrameSize * BaseFrameSize * Dxt5BytesPerPixel;
+                    var cell = FlipbookLayout.DefaultSheetCellSize;
+                    return (long)effective * cell * cell * Dxt5BytesPerPixel;
                 }
                 case OutputMode.LilToon:
                 {
                     var effective = Mathf.Min(frameCount, maxFrames);
-                    var (cols, rows) = FlipbookSheetBuilder.CalculateGrid(effective);
-                    if (cols <= 0 || rows <= 0) return 0;
-
-                    var frameSize = BaseFrameSize;
-                    if (cols * frameSize > maxSheetSize || rows * frameSize > maxSheetSize)
-                        frameSize = Mathf.Min(maxSheetSize / cols, maxSheetSize / rows);
-                    return (long)(cols * frameSize) * (rows * frameSize) * Dxt5BytesPerPixel;
+                    var layout = FlipbookLayout.CalculateSheetLayout(effective, maxSheetSize);
+                    if (layout.Columns <= 0 || layout.Rows <= 0) return 0;
+                    return (long)layout.SheetWidth * layout.SheetHeight * Dxt5BytesPerPixel;
                 }
                 case OutputMode.MultiPageSequence:
                 {
                     var fpp = framesPerPage > 0
                         ? framesPerPage
-                        : FlipbookPageSplitter.CalculateFramesPerPage(maxSheetSize);
+                        : FlipbookLayout.CalculateFramesPerPage(maxSheetSize);
                     if (fpp <= 0) return 0;
 
                     var pageCount = Mathf.CeilToInt((float)frameCount / fpp);
                     var framesOnFullPage = Mathf.Min(frameCount, fpp);
-                    var (cols, rows) = FlipbookSheetBuilder.CalculateGrid(framesOnFullPage);
-                    if (cols <= 0 || rows <= 0) return 0;
+                    var layout = FlipbookLayout.CalculateSheetLayout(framesOnFullPage, maxSheetSize);
+                    if (layout.Columns <= 0 || layout.Rows <= 0) return 0;
 
-                    var frameSize = BaseFrameSize;
-                    if (cols * frameSize > maxSheetSize || rows * frameSize > maxSheetSize)
-                        frameSize = Mathf.Min(maxSheetSize / cols, maxSheetSize / rows);
-                    var perPage = (long)(cols * frameSize) * (rows * frameSize) * Dxt5BytesPerPixel;
+                    var perPage = (long)layout.SheetWidth * layout.SheetHeight * Dxt5BytesPerPixel;
                     return pageCount * perPage;
                 }
                 default:

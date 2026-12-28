@@ -890,20 +890,14 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 return result;
             }
 
-            var maxFrames = FlipbookSheetBuilder.CalculateMaxFrames(_maxSheetSize);
+            var maxFrames = FlipbookLayout.CalculateMaxFrames(OutputMode.LilToon, _maxSheetSize);
             var clamped = count > maxFrames;
             var frameCount = clamped ? maxFrames : count;
-            var (columns, rows) = FlipbookSheetBuilder.CalculateGrid(frameCount);
-            var frameSize = 256;
-            var sheetWidth = columns * frameSize;
-            var sheetHeight = rows * frameSize;
-
-            if (sheetWidth > _maxSheetSize || sheetHeight > _maxSheetSize)
-            {
-                frameSize = Mathf.Min(_maxSheetSize / columns, _maxSheetSize / rows);
-                sheetWidth = columns * frameSize;
-                sheetHeight = rows * frameSize;
-            }
+            var layout = FlipbookLayout.CalculateSheetLayout(frameCount, _maxSheetSize);
+            var columns = layout.Columns;
+            var rows = layout.Rows;
+            var sheetWidth = layout.SheetWidth;
+            var sheetHeight = layout.SheetHeight;
 
             result.Lines.Add($"Mode: LilToon (Main2nd DecalAnimation)");
             result.Lines.Add($"Frames: {count}" + (clamped ? $" (clamped to {maxFrames})" : ""));
@@ -950,10 +944,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             var pageCount = Mathf.CeilToInt((float)count / fpp);
             var preview = BuildSplitPreview(count, fpp);
 
-            var (columns, rows) = FlipbookSheetBuilder.CalculateGrid(Mathf.Min(count, fpp));
-            var frameSize = 256;
-            var sheetWidth = columns * frameSize;
-            var sheetHeight = rows * frameSize;
+            var layout = FlipbookLayout.CalculateSheetLayout(Mathf.Min(count, fpp), _maxSheetSize);
+            var columns = layout.Columns;
+            var rows = layout.Rows;
+            var sheetWidth = layout.SheetWidth;
+            var sheetHeight = layout.SheetHeight;
 
             result.Lines.Add($"Mode: MultiPageSequence");
             result.Lines.Add($"Total frames: {count}, FPS: {_fps}");

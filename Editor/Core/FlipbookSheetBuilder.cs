@@ -25,8 +25,6 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
     internal static class FlipbookSheetBuilder
     {
-        private const int DefaultFrameSize = 256;
-
         internal static FlipbookSheetResult Build(Texture2D[] frames, string outputPath, int maxSheetSize)
         {
             if (frames == null || frames.Length == 0)
@@ -35,18 +33,20 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 return null;
             }
 
-            var (columns, rows) = CalculateGrid(frames.Length);
-            var frameSize = DefaultFrameSize;
-            var sheetWidth = columns * frameSize;
-            var sheetHeight = rows * frameSize;
+            var layout = FlipbookLayout.CalculateSheetLayout(
+                frames.Length, maxSheetSize,
+                FlipbookLayout.DefaultSheetCellSize, FlipbookLayout.DefaultSheetCellSize);
+            var columns = layout.Columns;
+            var rows = layout.Rows;
+            var cellWidth = layout.CellWidth;
+            var cellHeight = layout.CellHeight;
+            var sheetWidth = layout.SheetWidth;
+            var sheetHeight = layout.SheetHeight;
 
-            if (sheetWidth > maxSheetSize || sheetHeight > maxSheetSize)
+            if (cellWidth < FlipbookLayout.DefaultSheetCellSize || cellHeight < FlipbookLayout.DefaultSheetCellSize)
             {
-                frameSize = Math.Min(maxSheetSize / columns, maxSheetSize / rows);
-                sheetWidth = columns * frameSize;
-                sheetHeight = rows * frameSize;
                 FlipbookGeneratorLog.Warn(
-                    $"Frame size reduced to {frameSize}px to fit within {maxSheetSize}x{maxSheetSize}.");
+                    $"Frame size reduced to {cellWidth}x{cellHeight}px to fit within {maxSheetSize}x{maxSheetSize}.");
             }
 
             var sheet = new Texture2D(sheetWidth, sheetHeight, TextureFormat.RGBA32, false);
@@ -57,7 +57,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             {
                 var col = i % columns;
                 var row = rows - 1 - i / columns; // top-left origin
-                var readable = FlipbookFileUtility.MakeReadable(frames[i], frameSize, frameSize);
+                var readable = FlipbookFileUtility.MakeReadable(frames[i], cellWidth, cellHeight);
                 if (readable == null)
                 {
                     FlipbookGeneratorLog.Error($"Failed to read frame {i}: {frames[i].name}");
@@ -65,7 +65,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                     return null;
                 }
 
-                sheet.SetPixels(col * frameSize, row * frameSize, frameSize, frameSize,
+                sheet.SetPixels(col * cellWidth, row * cellHeight, cellWidth, cellHeight,
                     readable.GetPixels());
                 UnityEngine.Object.DestroyImmediate(readable);
             }
@@ -91,22 +91,24 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             FlipbookGeneratorLog.Info(
                 $"Sprite sheet saved: {outputPath} ({columns}x{rows}, {sheetWidth}x{sheetHeight}px)");
 
-            return new FlipbookSheetResult(columns, rows, frames.Length, frameSize, outputPath);
+            return new FlipbookSheetResult(columns, rows, frames.Length, Math.Max(cellWidth, cellHeight), outputPath);
         }
 
-        internal static int CalculateMaxFrames(int maxSheetSize, int frameSize = DefaultFrameSize)
+        internal static int CalculateMaxFrames(
+            int maxSheetSize,
+            int cellWidth = FlipbookLayout.DefaultSheetCellSize,
+            int cellHeight = FlipbookLayout.DefaultSheetCellSize)
         {
-            var cols = maxSheetSize / frameSize;
-            var rows = maxSheetSize / frameSize;
-            return cols * rows;
+            return FlipbookLayout.CalculateFramesPerPage(maxSheetSize, cellWidth, cellHeight);
         }
 
-        internal static (int columns, int rows) CalculateGrid(int frameCount)
+        internal static (int columns, int rows) CalculateGrid(
+            int frameCount,
+            int cellWidth = FlipbookLayout.DefaultSheetCellSize,
+            int cellHeight = FlipbookLayout.DefaultSheetCellSize,
+            int maxSheetSize = 4096)
         {
-            if (frameCount <= 0) return (0, 0);
-            var columns = Mathf.CeilToInt(Mathf.Sqrt(frameCount));
-            var rows = Mathf.CeilToInt((float)frameCount / columns);
-            return (columns, rows);
+            return FlipbookLayout.CalculatePowerOfTwoGrid(frameCount, cellWidth, cellHeight, maxSheetSize);
         }
 
     }

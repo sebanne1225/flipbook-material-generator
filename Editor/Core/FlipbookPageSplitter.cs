@@ -38,13 +38,12 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
     internal static class FlipbookPageSplitter
     {
-        private const int DefaultFrameSize = 256;
-
-        internal static int CalculateFramesPerPage(int maxSheetSize, int frameSize = DefaultFrameSize)
+        internal static int CalculateFramesPerPage(
+            int maxSheetSize,
+            int cellWidth = FlipbookLayout.DefaultSheetCellSize,
+            int cellHeight = FlipbookLayout.DefaultSheetCellSize)
         {
-            var maxCols = maxSheetSize / frameSize;
-            var maxRows = maxSheetSize / frameSize;
-            return maxCols * maxRows;
+            return FlipbookLayout.CalculateFramesPerPage(maxSheetSize, cellWidth, cellHeight);
         }
 
         internal static FlipbookPageSplitResult Split(Texture2D[] allFrames, int framesPerPage)
