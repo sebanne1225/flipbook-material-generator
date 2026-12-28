@@ -4,24 +4,27 @@
 
 ## Current State
 
-3モード（Texture2DArray / LilToon / MultiPageSequence）× 2入力モード（VideoFile / PngSequence）が動作。SpriteSheet モードは除外済み。version 1.1.0 まで公開完了（GitHub Release / VPM listing / BOOTH、HTML 使い方ガイド v1.1 同梱）。
+3モード（Texture2DArray / LilToon / MultiPageSequence）× 2入力モード（VideoFile / PngSequence）が動作。SpriteSheet モードは除外済み。version 1.2.0 実装済み（2 の累乗シートレイアウト、DXT1/BC7/DXT5 圧縮最適化、元縦横比維持・1コマ 512px、GIF・透過 WebM VP9/VP8 対応、EditorOnly 表裏目印 DirectionGuide、任意依存 NDMF 30MB 容量レポート、コマ数上限の事前検証、スロット上書き時のシーン位置維持）。
 
 機能の全量仕様は正本を各所へ委譲 — ユーザー面（入力・出力管理・Prefab/MA・UI・上級設定）は `Documentation~/notes/guide-source/`、非自明な設計判断は `Documentation~/notes/technical/` + 本ファイル下部「技術知見（flipbook 固有）」節、各ファイルの役割は下部「ファイル構成」節、実挙動はコード直読が正本。後回しは knowledge-base `records/next-phase/tool-dev.md`「Flipbook」節。
 
 ## 技術知見（flipbook 固有）
 
-### LilToon
-- Quad 使用時は _Cull=0（両面描画）必須（Quad の法線が +Z でカメラに背を向けるため）
-- Main2nd DecalAnimation に必要なキーワード: _COLORADDSUBDIFF_ON + _SUNDISK_NONE
-  → material.EnableKeyword() で設定（SetFloat だけでは不足）
-- Shader.Find("lilToon") で可用性検出（リフレクションより簡潔）
+### LilToon / Quad 法線
+- Unity の `PrimitiveType.Quad` の表（法線）は **-Z 向き**（アバター正面 `+Z` の反対向き。実測確認済み）
+- Quad 使用時は `_Cull=0`（両面描画）を維持しつつ、Prefab に `EditorOnly` の表裏目印 `DirectionGuide`（表 `-Z` / 裏 `+Z`）を標準添付して向きを判別できるようにする
+- Main2nd DecalAnimation に必要なキーワード: `_COLORADDSUBDIFF_ON` + `_SUNDISK_NONE`
+  → `material.EnableKeyword()` で設定（`SetFloat` だけでは不足）
+- `Shader.Find("lilToon")` で可用性検出（リフレクションより簡潔）
 
-### シートサイズ
-- シートサイズを変えても総テクスチャ量はほぼ不変（1枚が重い vs 枚数が多い）
-- パフォーマンスに効くのは FPS と元 PNG の解像度 × フレーム数
-- シートサイズは「元 PNG に対して十分な器を確保するため」と理解するのが正確
-- ほとんどのユーザーは 2048 固定で困らない
-- ツールの最大シートサイズ（生成ピクセルサイズの上限）と Unity の Max Size（ビルド時の圧縮上限）は別物
+### シートサイズ・レイアウト・圧縮（1.2.0）
+- 計算は `FlipbookLayout` に集約。シートのコマ寸法と行列数は **必ず 2 の累乗** にそろえる（非 2 の累乗シート + ミップマップ有効で Unity が RGB24 無圧縮へ落ちる罠の回避）
+- `FlipbookSheetBuilder` は `TextureImporter.maxTextureSize` をシートサイズに合わせて設定（4096 維持）し、不透明は `alphaSource=None` + DXT1、透過あり・画質優先は BC7（不可時 DXT5 代替）を Standalone オーバーライドで設定
+- PNG 連番の縦横比は Unity 取り込み後サイズではなく `TextureImporter.GetSourceTextureWidthAndHeight` で元解像度から算出
+- `FlipbookFileUtility.MakeReadable` は Linear 色空間での明るさ変化を防ぐため `RenderTextureReadWrite.sRGB` を使用
+- Texture2DArray は PC（Windows）ビルド時のみ DXT1 / BC7（代替 DXT5）圧縮し、`CopySerialized` で上書き時 GUID を維持。非 PC ビルド先では無圧縮 RGBA32 で注意表示
+- 透過 WebM は ffprobe の `codec_name` / `alpha_mode` に応じて `libvpx-vp9` / `libvpx` を使い分け、透過デコーダ不在時は不透明へ落とさず中止する。フレームキャッシュ鍵にも変換方式を含める
+- NDMF 容量ビルドレポートは `Editor/NDMF/` の独立 asmdef（`defineConstraints: ["FLIPBOOK_HAS_NDMF"]`）で任意依存分離し、合計 30MB を超えた時のみ NDMF Console へ 1 カード通知する
 
 ### PNG Sequence FPS
 - UI の FPS は元動画の FPS ではなく PNG 書き出し時の FPS を入力する
@@ -53,10 +56,9 @@
 - Audio 用途はループ BGM・環境音など同期不要のものに限られる
 - MultiPageSequence のみ Animator 制御なので Animation layer 連動で映像・音声の同期が可能
 
-### テクスチャメモリー見積もり
-- EstimateTextureBytes の frameSize は Builder の DefaultFrameSize (256) を起点にする。_extractMaxResolution は FFmpeg 抽出時の解像度であり、シート書き込み時のフレームサイズではない
-- VRChat テクスチャメモリー ≈ DXT5 (1 byte/pixel)。RGBA32 未圧縮 (4 bytes/pixel) はユーザーの直感（VRChat パフォーマンスランク画面の値）と乖離する
-- EstimateTextureBytes() に計算を一本化し、OnGUI / DryRun / Generate の全箇所で再利用する
+### テクスチャメモリー見積もり・計測
+- `FlipbookGeneratorUtility.CalculateTextureBytes` / `CalculateActualTextureBytes` / `EstimateTextureBytes` に計算を一本化し、OnGUI / DryRun / Generate / NDMF レポートの全箇所で再利用する
+- 実際の圧縮形式（DXT1: 0.5B/px、BC7・DXT5: 1B/px、RGBA32: 4B/px）、ミップマップ有無（シートあり・配列なし）、ページごとの実シートサイズをそのまま計算する
 
 ### Audio 制御: m_IsActive vs m_Enabled
 - AudioSource.m_Enabled の OFF→ON では playOnAwake は発火しない（コンポーネント有効化のみ）

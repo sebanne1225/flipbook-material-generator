@@ -2,13 +2,37 @@
 
 このファイルは `Flipbook Material Generator` の変更履歴を管理します。
 
-## [Unreleased]
+## [1.2.0] - 2026-12-29
 
 ### Added
 
-- `Editor/Core/FlipbookGeneratorUtility.cs` に純粋計算ロジック（テクスチャ容量見積り・FPS 算出・スロット名サニタイズ・分割プレビュー計算）を抽出
-- `Editor/AssemblyInfo.cs`（`InternalsVisibleTo`）および `Tests/Editor/`（`FlipbookPageSplitter` / `FlipbookSheetBuilder` / `FlipbookFrameLoader` / `FlipbookGeneratorUtility` の EditMode テスト）を追加
+- **縦横比の維持と 1 コマ 512px**: 元動画・PNG 連番の縦横比を保った板（長辺 1）を標準化。上級設定から従来の正方形 1:1 や 1 コマ 512px／256px を選択可能（既存生成物は書き換えない）
+- **圧縮最適化（DXT1 / BC7 / DXT5）**:
+  - 不透明素材は DXT1（0.5 バイト/px）、透過素材および「画質優先」時は BC7（1 バイト/px、不可時は DXT5 へ代替）を適用
+  - Texture2DArray も PC（Windows）ビルド時に圧縮し、非 PC ビルド先では無圧縮 RGBA32 で注意表示
+  - スプライトシートの空きコマで不要にアルファ付き形式へ昇格しないよう制御
+  - 複数ページ生成時は全フレームで 1 回だけ透過判定し、ページ間で形式を統一
+- **GIF・透過 WebM（VP9 / VP8）対応**: 動画入力に `.gif` を追加し、透過 WebM は ffprobe の `codec_name` / `alpha_mode` に応じて `libvpx-vp9` / `libvpx` を自動切替。透過デコーダ不在時は不透明へ勝手に落とさず理由を表示して中止
+- **表裏の目印（SEB-130）**: 生成 Prefab に `EditorOnly` タグ付きの `DirectionGuide`（表 `-Z` / 裏 `+Z`）を標準添付（Prefab 設定で OFF 可、ビルド時に自動除去）
+- **NDMF 容量ビルドレポート（SEB-129）**: 任意依存の独立 asmdef（`Editor/NDMF/`）を追加し、アバター内の Flipbook 実テクスチャ合計が **30MB を超えた時だけ** NDMF Console へ枚数・形式・合計容量を通知（NDMF 未導入環境でもエラーなく動作）
+- **コマ数上限の事前検証（SEB-83）**: 上限超過時は既存スロットを消さずに理由を出して中止（Texture2DArray は 256 枚固定、動画の端数 +1 枚のみ末尾を除外して続行）
+- **計算ユーティリティ・テスト基盤**: `FlipbookLayout` / `FlipbookGeneratorUtility` / `FlipbookTextureMemoryScanner` の抽出および EditMode テスト一式を追加
 - `package.json` に `"license": "MIT"` を追記
+
+### Fixed
+
+- **スロット上書きでシーン上の位置・大きさが初期化される問題を修正**: 上書き時に同名 Prefab（および Array アセット）を消さずに保存し直すことで GUID とシーン上の Transform を維持
+- **4096 シートの取り込み縮小を修正**: `TextureImporter.maxTextureSize` をシートサイズに合わせて設定し、4096 のまま保持
+- **シートの 2 の累乗レイアウト徹底**: コマサイズとグリッド行列を 2 の累乗にそろえ、ミップマップ有効時でも DXT1/BC7 圧縮が外れないように修正
+- **PNG 連番の縦横比ずれを修正**: Unity の取り込み後サイズではなく `GetSourceTextureWidthAndHeight` で元解像度を取得
+- **Linear 色空間での明るさ変化を防止**: `MakeReadable` の一時 RenderTexture を `RenderTextureReadWrite.sRGB` へ変更
+- **容量見積りと表示を実形式に一致**: 固定の「PC/DXT5」表示を廃止し、実際の圧縮形式・ミップマップ・ページごとの実シートサイズに基づく見積りと生成後実測を表示
+- **ドキュメントの Quad 法線記述を修正**: 実測に合わせて `-Z` へ訂正
+
+### Changed
+
+- 動画の抽出解像度が 1 コマの細かさより小さい場合、自動で 1 コマの細かさに引き上げるように変更
+- FFmpeg フレーム抽出キャッシュ鍵に変換方式・デコーダ名を含め、旧版キャッシュとの衝突を防止
 
 ## [1.1.0] - 2026-04-07
 
