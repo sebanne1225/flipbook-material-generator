@@ -40,17 +40,97 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
         internal static Texture2D MakeReadable(Texture2D source, int width, int height)
         {
             var prev = RenderTexture.active;
-            var rt = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32);
+            var rt = RenderTexture.GetTemporary(
+                width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             Graphics.Blit(source, rt);
             RenderTexture.active = rt;
 
-            var readable = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            var readable = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
             readable.ReadPixels(new Rect(0, 0, width, height), 0, 0);
             readable.Apply();
 
             RenderTexture.active = prev;
             RenderTexture.ReleaseTemporary(rt);
             return readable;
+        }
+
+        internal static bool HasAlphaChannel(TextureFormat format)
+        {
+            switch (format)
+            {
+                case TextureFormat.RGB24:
+                case TextureFormat.DXT1:
+                case TextureFormat.DXT1Crunched:
+                case TextureFormat.RGB565:
+                case TextureFormat.ETC_RGB4:
+                case TextureFormat.ETC2_RGB:
+                case TextureFormat.PVRTC_RGB2:
+                case TextureFormat.PVRTC_RGB4:
+                case TextureFormat.BC4:
+                case TextureFormat.BC5:
+                case TextureFormat.BC6H:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
+        internal static bool HasTransparency(Texture2D[] frames)
+        {
+            if (frames == null || frames.Length == 0) return false;
+
+            for (var i = 0; i < frames.Length; i++)
+            {
+                var frame = frames[i];
+                if (frame == null) continue;
+                if (!HasAlphaChannel(frame.format)) continue;
+
+                Color32[] pixels;
+                Texture2D temp = null;
+                try
+                {
+                    if (frame.isReadable)
+                    {
+                        pixels = frame.GetPixels32();
+                    }
+                    else
+                    {
+                        temp = MakeReadable(frame, frame.width, frame.height);
+                        pixels = temp.GetPixels32();
+                    }
+
+                    for (var p = 0; p < pixels.Length; p++)
+                    {
+                        if (pixels[p].a < 255)
+                            return true;
+                    }
+                }
+                finally
+                {
+                    if (temp != null)
+                        Object.DestroyImmediate(temp);
+                }
+            }
+
+            return false;
+        }
+
+        internal static TextureImporterFormat ResolveImporterFormat(
+            bool hasAlpha,
+            CompressionPreference preference)
+        {
+            if (hasAlpha || preference == CompressionPreference.QualityPriority)
+                return TextureImporterFormat.BC7;
+            return TextureImporterFormat.DXT1;
+        }
+
+        internal static TextureFormat ResolveTextureFormat(
+            bool hasAlpha,
+            CompressionPreference preference)
+        {
+            if (hasAlpha || preference == CompressionPreference.QualityPriority)
+                return TextureFormat.BC7;
+            return TextureFormat.DXT1;
         }
     }
 }

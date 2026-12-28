@@ -1186,6 +1186,8 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             FlipbookFileUtility.EnsureAssetFolderExists(prefabsDir);
 
             // 4. Per-page: SheetBuilder → MaterialBuilder
+            // Determine transparency once across the entire sequence so all pages share the same format.
+            var sequenceHasAlpha = FlipbookFileUtility.HasTransparency(allFrames);
             var materials = new Material[splitResult.PageCount];
             for (var i = 0; i < splitResult.PageCount; i++)
             {
@@ -1193,7 +1195,9 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 var sheetPath = $"{sheetsDir}/{baseName}_Page{i + 1}_Sheet.png";
                 var matPath   = $"{materialsDir}/{baseName}_Page{i + 1}_Seq.mat";
 
-                var sheetResult = FlipbookSheetBuilder.Build(page.Frames, sheetPath, _maxSheetSize);
+                var sheetResult = FlipbookSheetBuilder.Build(
+                    page.Frames, sheetPath, _maxSheetSize,
+                    hasAlphaOverride: sequenceHasAlpha);
                 if (sheetResult == null) { result.Success = false; result.Lines.Add($"Page {i + 1} のスプライトシート生成に失敗しました。"); return result; }
 
                 var sheetTex = AssetDatabase.LoadAssetAtPath<Texture2D>(sheetResult.SavedPath);
