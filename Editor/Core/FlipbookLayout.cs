@@ -54,6 +54,29 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
         }
     }
 
+    internal readonly struct FrameLimitCheckResult
+    {
+        internal bool IsAllowed { get; }
+        internal int EffectiveFrameCount { get; }
+        internal int MaxFrames { get; }
+        internal bool TrimmedSingleFrame { get; }
+        internal string Reason { get; }
+
+        internal FrameLimitCheckResult(
+            bool isAllowed,
+            int effectiveFrameCount,
+            int maxFrames,
+            bool trimmedSingleFrame,
+            string reason)
+        {
+            IsAllowed = isAllowed;
+            EffectiveFrameCount = effectiveFrameCount;
+            MaxFrames = maxFrames;
+            TrimmedSingleFrame = trimmedSingleFrame;
+            Reason = reason;
+        }
+    }
+
     internal static class FlipbookLayout
     {
         internal const int DefaultSheetCellSize = 256;
@@ -205,6 +228,38 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 default:
                     return 0;
             }
+        }
+
+        internal static FrameLimitCheckResult EvaluateFrameLimit(
+            OutputMode outputMode,
+            int frameCount,
+            int maxFrames,
+            bool allowSingleFrameTrim)
+        {
+            if (outputMode == OutputMode.MultiPageSequence)
+            {
+                return new FrameLimitCheckResult(true, frameCount, int.MaxValue, false, null);
+            }
+
+            if (frameCount <= maxFrames)
+            {
+                return new FrameLimitCheckResult(true, frameCount, maxFrames, false, null);
+            }
+
+            if (allowSingleFrameTrim && frameCount == maxFrames + 1)
+            {
+                var note =
+                    $"動画の端数によりフレーム数が上限 ({maxFrames}) を 1 枚超えたため（{frameCount} 枚）、最後の 1 枚を除外して {maxFrames} 枚で生成します。";
+                return new FrameLimitCheckResult(true, maxFrames, maxFrames, true, note);
+            }
+
+            var modeLabel = outputMode == OutputMode.Texture2DArray
+                ? $"Texture2DArray の上限（{maxFrames} フレーム）"
+                : $"最大シートサイズの収容上限（{maxFrames} フレーム）";
+            var reason =
+                $"フレーム数（{frameCount}）が {modeLabel} を超えているため生成を中止しました。\n" +
+                "FPS を下げる、トリミングで短くする、または MultiPageSequence モードを使用してください。";
+            return new FrameLimitCheckResult(false, 0, maxFrames, false, reason);
         }
 
         internal static SheetLayout CalculateSheetLayout(

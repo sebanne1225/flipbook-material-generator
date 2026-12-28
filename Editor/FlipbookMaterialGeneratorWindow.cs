@@ -386,7 +386,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
             if (_outputMode != OutputMode.MultiPageSequence && _fps > 0f)
             {
-                var guideMaxFrames = FlipbookSheetBuilder.CalculateMaxFrames(_maxSheetSize);
+                var guideMaxFrames = FlipbookLayout.CalculateMaxFrames(_outputMode, _maxSheetSize);
                 var guideMaxSeconds = guideMaxFrames / _fps;
                 DrawSubInfo($"最大 {guideMaxFrames} フレーム \u2248 {guideMaxSeconds:F1} 秒 (現在 {_fps:F1}fps)");
             }
@@ -678,12 +678,15 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             var exceedsFrameLimit = false;
             if (_outputMode != OutputMode.MultiPageSequence && hasInput && estimatedFrameCount > 0)
             {
-                var maxFrames = FlipbookSheetBuilder.CalculateMaxFrames(_maxSheetSize);
+                var maxFrames = FlipbookLayout.CalculateMaxFrames(_outputMode, _maxSheetSize);
                 if (estimatedFrameCount > maxFrames)
                 {
                     exceedsFrameLimit = true;
+                    var limitDesc = _outputMode == OutputMode.Texture2DArray
+                        ? $"Texture2DArray の上限（{maxFrames} フレーム）"
+                        : $"最大シートサイズの収容上限（{maxFrames} フレーム）";
                     EditorGUILayout.HelpBox(
-                        $"フレーム数（推定 {estimatedFrameCount}）が最大シートサイズの収容上限（{maxFrames} フレーム）を超えています。\n" +
+                        $"フレーム数（推定 {estimatedFrameCount}）が {limitDesc} を超えています。\n" +
                         "トリミングで減らすか、MultiPageSequence モードを使用してください。",
                         MessageType.Error);
                 }
@@ -828,11 +831,11 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
             if (_outputMode != OutputMode.MultiPageSequence)
             {
-                var maxFrames = FlipbookSheetBuilder.CalculateMaxFrames(_maxSheetSize);
+                var maxFrames = FlipbookLayout.CalculateMaxFrames(_outputMode, _maxSheetSize);
                 if (count > maxFrames)
                     FlipbookGeneratorLog.Warn(
                         $"[Dry Run] フレーム数 ({count}) が収容上限 ({maxFrames}) を超えています。" +
-                        "MultiPageSequence モードの使用を検討してください。");
+                        "生成は中止されます。MultiPageSequence モードの使用を検討してください。");
             }
 
             switch (_outputMode)
@@ -848,29 +851,37 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             }
         }
 
-        private FlipbookResultInfo RunDryRunArray(int count)
+        private FlipbookResultInfo RunDryRunArray(int count, bool allowSingleFrameTrim = false)
         {
             var result = new FlipbookResultInfo { IsDryRun = true, ModeName = "Texture2DArray" };
-            var maxFrames = FlipbookSheetBuilder.CalculateMaxFrames(_maxSheetSize);
-            var clamped = count > maxFrames;
-            var estimatedBytes = EstimateTextureBytes(count);
+            var maxFrames = FlipbookLayout.CalculateMaxFrames(OutputMode.Texture2DArray, _maxSheetSize);
+            var limitCheck = FlipbookLayout.EvaluateFrameLimit(OutputMode.Texture2DArray, count, maxFrames, allowSingleFrameTrim);
+
+            if (!limitCheck.IsAllowed)
+            {
+                result.Success = false;
+                result.Lines.Add("Mode: Texture2DArray");
+                result.Lines.Add($"Frames: {count} (上限: {maxFrames})");
+                result.Lines.Add("");
+                result.Lines.Add(limitCheck.Reason);
+                FlipbookGeneratorLog.Warn($"[Dry Run] {limitCheck.Reason}");
+                return result;
+            }
+
+            var effectiveCount = limitCheck.EffectiveFrameCount;
+            var estimatedBytes = EstimateTextureBytes(effectiveCount);
             var estimatedMB = estimatedBytes / (1024f * 1024f);
 
             result.Lines.Add($"Mode: Texture2DArray");
-            result.Lines.Add($"Frames: {count}" + (clamped ? $" (clamped to {maxFrames})" : ""));
+            result.Lines.Add($"Frames: {effectiveCount}" + (limitCheck.TrimmedSingleFrame ? $" (元 {count} から末尾 1 枚除外)" : ""));
             result.Lines.Add($"推定テクスチャメモリー増加: +{estimatedMB:F1}MB (PC/DXT5)");
 
             FlipbookGeneratorLog.Info(
-                $"[Dry Run] Mode: Texture2DArray, Frames: {count}" +
-                (clamped ? $" (clamped to {maxFrames})" : "") +
+                $"[Dry Run] Mode: Texture2DArray, Frames: {effectiveCount}" +
                 $", Estimated: ~{estimatedMB:F1}MB (DXT5)");
 
-            if (clamped)
-            {
-                result.Lines.Add($"\u26a0 {count} フレームは上限 {maxFrames} を超えています。先頭 {maxFrames} フレームのみ使用されます。");
-                FlipbookGeneratorLog.Warn(
-                    $"[Dry Run] {count} frames exceed the {maxFrames}-frame limit. Only the first {maxFrames} will be used.");
-            }
+            if (limitCheck.TrimmedSingleFrame)
+                result.Lines.Add($"※ {limitCheck.Reason}");
 
             result.Lines.Add("");
             result.Lines.Add($"生成予定: 1 Texture2DArray, 1 Material" + (_generatePrefab ? ", 1 Prefab" : ""));
@@ -878,7 +889,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             return result;
         }
 
-        private FlipbookResultInfo RunDryRunLilToon(int count)
+        private FlipbookResultInfo RunDryRunLilToon(int count, bool allowSingleFrameTrim = false)
         {
             var result = new FlipbookResultInfo { IsDryRun = true, ModeName = "LilToon" };
 
@@ -891,8 +902,20 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             }
 
             var maxFrames = FlipbookLayout.CalculateMaxFrames(OutputMode.LilToon, _maxSheetSize);
-            var clamped = count > maxFrames;
-            var frameCount = clamped ? maxFrames : count;
+            var limitCheck = FlipbookLayout.EvaluateFrameLimit(OutputMode.LilToon, count, maxFrames, allowSingleFrameTrim);
+
+            if (!limitCheck.IsAllowed)
+            {
+                result.Success = false;
+                result.Lines.Add("Mode: LilToon (Main2nd DecalAnimation)");
+                result.Lines.Add($"Frames: {count} (上限: {maxFrames})");
+                result.Lines.Add("");
+                result.Lines.Add(limitCheck.Reason);
+                FlipbookGeneratorLog.Warn($"[Dry Run] {limitCheck.Reason}");
+                return result;
+            }
+
+            var frameCount = limitCheck.EffectiveFrameCount;
             var layout = FlipbookLayout.CalculateSheetLayout(frameCount, _maxSheetSize);
             var columns = layout.Columns;
             var rows = layout.Rows;
@@ -900,23 +923,18 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             var sheetHeight = layout.SheetHeight;
 
             result.Lines.Add($"Mode: LilToon (Main2nd DecalAnimation)");
-            result.Lines.Add($"Frames: {count}" + (clamped ? $" (clamped to {maxFrames})" : ""));
+            result.Lines.Add($"Frames: {frameCount}" + (limitCheck.TrimmedSingleFrame ? $" (元 {count} から末尾 1 枚除外)" : ""));
             result.Lines.Add($"Grid: {columns}x{rows}, Sheet: {sheetWidth}x{sheetHeight}px");
             result.Lines.Add($"DecalAnimation: ({columns}, {rows}, {frameCount}, {_fps})");
 
             FlipbookGeneratorLog.Info(
-                $"[Dry Run] Mode: LilToon (Main2nd DecalAnimation), Frames: {count}" +
-                (clamped ? $" (clamped to {maxFrames})" : "") +
+                $"[Dry Run] Mode: LilToon (Main2nd DecalAnimation), Frames: {frameCount}" +
                 $", Grid: {columns}x{rows}" +
                 $", Sheet: {sheetWidth}x{sheetHeight}px" +
                 $", DecalAnimation: ({columns}, {rows}, {frameCount}, {_fps})");
 
-            if (clamped)
-            {
-                result.Lines.Add($"\u26a0 {count} フレームは上限 {maxFrames} を超えています。先頭 {maxFrames} フレームのみ使用されます。");
-                FlipbookGeneratorLog.Warn(
-                    $"[Dry Run] {count} frames exceed the {maxFrames}-frame limit. Only the first {maxFrames} will be used.");
-            }
+            if (limitCheck.TrimmedSingleFrame)
+                result.Lines.Add($"※ {limitCheck.Reason}");
 
             if (sheetWidth > _maxSheetSize || sheetHeight > _maxSheetSize)
             {
@@ -925,7 +943,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                     $"[Dry Run] Output exceeds {_maxSheetSize}px. Quest compatibility may be affected.");
             }
 
-            var lilEstBytes = EstimateTextureBytes(count);
+            var lilEstBytes = EstimateTextureBytes(frameCount);
             var lilEstMB = lilEstBytes / (1024f * 1024f);
             result.Lines.Add($"推定テクスチャメモリー増加: +{lilEstMB:F1}MB (PC/DXT5)");
 
@@ -978,8 +996,43 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             return result;
         }
 
-        private FlipbookResultInfo RunGenerate(string inputPath)
+        internal FlipbookResultInfo RunGenerate(string inputPath)
         {
+            if (_outputMode == OutputMode.LilToon && !FlipbookMaterialBuilder.IsLilToonAvailable())
+            {
+                FlipbookGeneratorLog.Error("lilToon is not installed in this project.");
+                return new FlipbookResultInfo
+                {
+                    Success = false,
+                    ModeName = "LilToon",
+                    Lines = { "lilToon がプロジェクトに導入されていません。" },
+                };
+            }
+
+            var allFrames = FlipbookFrameLoader.LoadAll(inputPath);
+            if (allFrames.Length == 0)
+            {
+                return new FlipbookResultInfo
+                {
+                    Success = false,
+                    ModeName = _outputMode.ToString(),
+                    Lines = { "PNG ファイルが見つかりません: " + inputPath },
+                };
+            }
+
+            var maxFrames = FlipbookLayout.CalculateMaxFrames(_outputMode, _maxSheetSize);
+            var limitCheck = FlipbookLayout.EvaluateFrameLimit(_outputMode, allFrames.Length, maxFrames, allowSingleFrameTrim: false);
+            if (!limitCheck.IsAllowed)
+            {
+                FlipbookGeneratorLog.Error(limitCheck.Reason);
+                return new FlipbookResultInfo
+                {
+                    Success = false,
+                    ModeName = _outputMode.ToString(),
+                    Lines = { limitCheck.Reason },
+                };
+            }
+
             var outputDir = ResolveSlotDir(inputPath);
             FlipbookFileUtility.EnsureAssetFolderExists(outputDir);
             if (_slotIndex > 0)
@@ -987,28 +1040,20 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             var baseName = FlipbookGeneratorUtility.SanitizeSlotName(_outputName);
 
             FlipbookResultInfo result;
-            if (_outputMode == OutputMode.MultiPageSequence)
+            switch (_outputMode)
             {
-                var allFrames = FlipbookFrameLoader.LoadAll(inputPath);
-                if (allFrames.Length == 0) return null;
-                result = GenerateMultiPageSequenceFromFrames(allFrames, outputDir, baseName);
-            }
-            else
-            {
-                var frames = FlipbookFrameLoader.Load(inputPath, FlipbookSheetBuilder.CalculateMaxFrames(_maxSheetSize));
-                if (frames.Length == 0) return null;
-                switch (_outputMode)
-                {
-                    case OutputMode.Texture2DArray:
-                        result = GenerateArray(frames, outputDir, baseName);
-                        break;
-                    case OutputMode.LilToon:
-                        result = GenerateLilToon(frames, outputDir, baseName);
-                        break;
-                    default:
-                        result = null;
-                        break;
-                }
+                case OutputMode.MultiPageSequence:
+                    result = GenerateMultiPageSequenceFromFrames(allFrames, outputDir, baseName);
+                    break;
+                case OutputMode.Texture2DArray:
+                    result = GenerateArray(allFrames, outputDir, baseName);
+                    break;
+                case OutputMode.LilToon:
+                    result = GenerateLilToon(allFrames, outputDir, baseName);
+                    break;
+                default:
+                    result = null;
+                    break;
             }
 
             RefreshSlotList();
@@ -1262,7 +1307,7 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
             if (_outputMode != OutputMode.MultiPageSequence)
             {
-                var maxFrames = FlipbookSheetBuilder.CalculateMaxFrames(_maxSheetSize);
+                var maxFrames = FlipbookLayout.CalculateMaxFrames(_outputMode, _maxSheetSize);
                 if (estimatedFrames > maxFrames)
                     FlipbookGeneratorLog.Warn(
                         $"[Dry Run] 推定フレーム数 ({estimatedFrames}) が収容上限 ({maxFrames}) を超えています。" +
@@ -1273,10 +1318,10 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
             switch (_outputMode)
             {
                 case OutputMode.Texture2DArray:
-                    result = RunDryRunArray(estimatedFrames);
+                    result = RunDryRunArray(estimatedFrames, allowSingleFrameTrim: true);
                     break;
                 case OutputMode.LilToon:
-                    result = RunDryRunLilToon(estimatedFrames);
+                    result = RunDryRunLilToon(estimatedFrames, allowSingleFrameTrim: true);
                     break;
                 case OutputMode.MultiPageSequence:
                     result = RunDryRunMultiPage(estimatedFrames);
@@ -1295,6 +1340,17 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
         private FlipbookResultInfo RunGenerateFromVideo()
         {
+            if (_outputMode == OutputMode.LilToon && !FlipbookMaterialBuilder.IsLilToonAvailable())
+            {
+                FlipbookGeneratorLog.Error("lilToon is not installed in this project.");
+                return new FlipbookResultInfo
+                {
+                    Success = false,
+                    ModeName = "LilToon",
+                    Lines = { "lilToon がプロジェクトに導入されていません。" },
+                };
+            }
+
             var assetPath = AssetDatabase.GetAssetPath(_videoFile);
             var fullPath = Path.GetFullPath(assetPath);
 
@@ -1305,6 +1361,27 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
 
             try
             {
+                var maxFrames = FlipbookLayout.CalculateMaxFrames(_outputMode, _maxSheetSize);
+                var limitCheck = FlipbookLayout.EvaluateFrameLimit(_outputMode, frames.Length, maxFrames, allowSingleFrameTrim: true);
+                if (!limitCheck.IsAllowed)
+                {
+                    FlipbookGeneratorLog.Error(limitCheck.Reason);
+                    return new FlipbookResultInfo
+                    {
+                        Success = false,
+                        ModeName = _outputMode.ToString(),
+                        Lines = { limitCheck.Reason },
+                    };
+                }
+
+                var framesToUse = frames;
+                if (limitCheck.TrimmedSingleFrame)
+                {
+                    FlipbookGeneratorLog.Warn(limitCheck.Reason);
+                    framesToUse = new Texture2D[limitCheck.EffectiveFrameCount];
+                    Array.Copy(frames, framesToUse, limitCheck.EffectiveFrameCount);
+                }
+
                 var outputDir = ResolveSlotDirForVideo(assetPath);
                 FlipbookFileUtility.EnsureAssetFolderExists(outputDir);
                 if (_slotIndex > 0)
@@ -1315,18 +1392,21 @@ namespace Sebanne.FlipbookMaterialGenerator.Editor
                 switch (_outputMode)
                 {
                     case OutputMode.Texture2DArray:
-                        result = GenerateArray(frames, outputDir, baseName);
+                        result = GenerateArray(framesToUse, outputDir, baseName);
                         break;
                     case OutputMode.LilToon:
-                        result = GenerateLilToon(frames, outputDir, baseName);
+                        result = GenerateLilToon(framesToUse, outputDir, baseName);
                         break;
                     case OutputMode.MultiPageSequence:
-                        result = GenerateMultiPageSequenceFromFrames(frames, outputDir, baseName);
+                        result = GenerateMultiPageSequenceFromFrames(framesToUse, outputDir, baseName);
                         break;
                     default:
                         result = null;
                         break;
                 }
+
+                if (result != null && limitCheck.TrimmedSingleFrame)
+                    result.Lines.Insert(1, $"※ {limitCheck.Reason}");
 
                 RefreshSlotList();
                 return result;
